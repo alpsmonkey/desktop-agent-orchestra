@@ -64,7 +64,12 @@ class WorkerClient:
         if result.get("isError"):
             content = result.get("content") or []
             payload = json.loads(content[0]["text"]) if content else {}
-            return {"error": payload.get("error", payload)}
+            error = payload.get("error")
+            if isinstance(error, str):
+                error = {"code": error, "message": payload.get("message", "")}
+            elif error is None:
+                error = dict(payload)
+            return {"error": error}
         content = result.get("content") or []
         return json.loads(content[0]["text"]) if content else {}
 
@@ -104,12 +109,12 @@ class ConformanceSuite:
             attempt_dirs={worker_id: str(attempt_dir)},
         )
 
-    def run(self) -> None:
+    def run(self, worker_id: str = "qoder") -> None:
         init = self.client.call("initialize", {})
         self.check("initialize returns protocol_version", bool(init.get("result", {}).get("protocol_version")), json.dumps(init)[:200])
 
-        d1 = self.dispatch("conf-no-task", "qoder")
-        claim = self.client.tool("claim_or_resume", {"worker_id": "qoder", "claim_request_id": f"conf-{time.time_ns()}", "worker_instance_id": "conf"})
+        d1 = self.dispatch("conf-no-task", worker_id)
+        claim = self.client.tool("claim_or_resume", {"worker_id": worker_id, "claim_request_id": f"conf-{time.time_ns()}", "worker_instance_id": "conf"})
         self.check("claim returns run_id", claim.get("run_id") == d1["run_ids"][0], json.dumps(claim)[:300])
         self.check("claim carries guide_version", claim.get("guide_version") == "1.1.0", str(claim.get("guide_version")))
         self.check("claim carries context_policy", "IGNORE_SESSION_HISTORY" in str(claim.get("context_policy", "")), str(claim.get("context_policy")))
@@ -159,6 +164,7 @@ class ConformanceSuite:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--worker-cmd", required=True)
+    parser.add_argument("--worker-id", default="qoder")
     args = parser.parse_args()
 
     tmp = Path(tempfile.mkdtemp(prefix="conformance-"))
@@ -169,7 +175,7 @@ def main() -> int:
     client = WorkerClient(args.worker_cmd, cwd, env)
     try:
         suite = ConformanceSuite(client, engine, tmp)
-        suite.run()
+        suite.run(args.worker_id)
         return suite.report()
     finally:
         client.close()
