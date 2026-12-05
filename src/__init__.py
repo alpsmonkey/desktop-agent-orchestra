@@ -1,1 +1,0 @@
-"""Qoder Worker MCP."""
