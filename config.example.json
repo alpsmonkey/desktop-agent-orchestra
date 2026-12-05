@@ -4,12 +4,10 @@
       "type": "stdio",
       "protocolVersion": "2024-11-05",
       "command": "python",
-      "args": [
-        "C:\\Users\\JJ\\Documents\\Qoder\\2026-11-28\\3135cd77\\orchestration-mcp\\run_worker_server.py"
-      ],
+      "args": ["${REPO_ROOT}/run_worker_server.py"],
       "env": {
-        "ORCHESTRATION_DB": "C:\\Users\\JJ\\.orchestration\\state.db",
-        "PYTHONPATH": "C:\\Users\\JJ\\Documents\\Qoder\\2026-11-28\\3135cd77\\orchestration-mcp"
+        "ORCHESTRATION_DB": "${ORCHESTRATION_HOME}/state.db",
+        "PYTHONPATH": "${REPO_ROOT}"
       }
     }
   }

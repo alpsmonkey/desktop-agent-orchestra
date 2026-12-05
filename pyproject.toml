@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "orchestration-kit"
+version = "1.1.0"
+description = "Desktop agent orchestration: coordinator MCP and Qoder worker MCP"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+
+[project.scripts]
+orchestration-server = "orchestration_mcp.server:main"
+qoder-worker-server = "qoder_worker_mcp.server:main"
+
+[tool.setuptools]
+packages = ["orchestration_mcp", "qoder_worker_mcp"]

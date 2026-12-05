@@ -8,13 +8,21 @@ watcher-events.log so the user (or Codex) can pick it up.
 
 import json
 import sqlite3
+import os
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-DB_PATH = Path(r"C:\Users\JJ\.orchestration\state.db")
-STATUS_PATH = Path(r"C:\Users\JJ\.orchestration\watcher-status.json")
-EVENTS_PATH = Path(r"C:\Users\JJ\.orchestration\watcher-events.log")
+
+def _orchestration_home() -> Path:
+    home = os.environ.get("ORCHESTRATION_HOME")
+    if home:
+        return Path(home).expanduser()
+    return Path.home() / ".orchestration"
+
+DB_PATH = Path(os.environ.get("ORCHESTRATION_DB") or _orchestration_home() / "state.db")
+STATUS_PATH = _orchestration_home() / "watcher-status.json"
+EVENTS_PATH = _orchestration_home() / "watcher-events.log"
 POLL_INTERVAL_SECONDS = 60
 SESSION_RUN_THRESHOLD = 3
 
