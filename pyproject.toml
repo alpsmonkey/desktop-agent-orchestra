@@ -10,8 +10,8 @@ requires-python = ">=3.10"
 license = { file = "LICENSE" }
 
 [project.scripts]
-orchestration-server = "orchestration_mcp.server:main"
+orchestration-server = "orchestrator_run_server:main"
 qoder-worker-server = "qoder_worker_mcp.server:main"
 
-[tool.setuptools]
-packages = ["orchestration_mcp", "qoder_worker_mcp"]
+[tool.setuptools.packages.find]
+include = ["orchestration_mcp*", "qoder_worker_mcp*"]

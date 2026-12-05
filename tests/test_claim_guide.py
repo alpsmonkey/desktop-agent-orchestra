@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from orchestration_mcp.core import OrchestrationEngine
-from src.worker_mcp.core import create_worker_core, open_worker_db
+from qoder_worker_mcp.core import create_worker_core, open_worker_db
 
 
 class ClaimGuideTests(unittest.TestCase):

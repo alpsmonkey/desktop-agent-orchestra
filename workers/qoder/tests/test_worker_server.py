@@ -9,8 +9,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.worker_mcp.core import ProtocolError, WORKER_ID, create_worker_core, open_worker_db
-from src.worker_mcp.server import MCP_PROTOCOL_VERSION, build_tool_registry, dispatch_tool, handle_request, tool_definitions
+from qoder_worker_mcp.core import ProtocolError, WORKER_ID, create_worker_core, open_worker_db
+from qoder_worker_mcp.server import MCP_PROTOCOL_VERSION, build_tool_registry, dispatch_tool, handle_request, tool_definitions
 
 
 EXPECTED_TOOLS = {

@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.worker_mcp.core import ProtocolError, WORKER_ID, _now, create_worker_core, open_worker_db
+from qoder_worker_mcp.core import ProtocolError, WORKER_ID, _now, create_worker_core, open_worker_db
 
 
 class WorkerCoreTests(unittest.TestCase):

@@ -7,7 +7,7 @@ Codex 桌面端只实现编排 MCP（本目录）。WorkBuddy、ZCode、Qoder �
 ## 快速启动
 
 ```powershell
-cd C:\Users\JJ\Documents\Qoder\2026-11-28\3135cd77\orchestration-mcp
+cd <本仓库根目录>
 $env:PYTHONPATH = '.'
 python -m unittest discover -s tests -v
 ```

@@ -6,7 +6,7 @@ import json
 import sys
 from typing import Any, TextIO
 
-from ..worker_mcp.core import ProtocolError, WORKER_ID, PROTOCOL_VERSION, SCHEMA_VERSION, WorkerCore
+from .core import ProtocolError, WORKER_ID, PROTOCOL_VERSION, SCHEMA_VERSION, WorkerCore
 
 
 MCP_PROTOCOL_VERSION = "2024-11-05"

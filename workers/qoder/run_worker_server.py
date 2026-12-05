@@ -5,8 +5,8 @@ from __future__ import annotations
 import os
 import sys
 
-from src.worker_mcp.core import PROTOCOL_VERSION, SCHEMA_VERSION, create_worker_core, open_worker_db
-from src.worker_mcp.server import serve_stdio
+from qoder_worker_mcp.core import PROTOCOL_VERSION, SCHEMA_VERSION, create_worker_core, open_worker_db
+from qoder_worker_mcp.server import serve_stdio
 
 
 def main() -> int:

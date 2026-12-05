@@ -17,8 +17,8 @@ WORKER_ID = "qoder"
 PROTOCOL_VERSION = "1.0.0"
 SCHEMA_VERSION = "1"
 DEFAULT_LEASE_TTL_MS = 600000
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-SCHEMA_PATH = PROJECT_ROOT / "schema.provisional.sql"
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCHEMA_PATH = REPO_ROOT / "protocol" / "schema.sql"
 
 REQUIRED_TABLES = {
     "schema_meta",

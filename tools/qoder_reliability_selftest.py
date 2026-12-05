@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from orchestration_mcp.core import OrchestrationEngine, ProtocolError  # noqa: E402
-from src.worker_mcp.core import WORKER_ID, ProtocolError as WorkerProtocolError, create_worker_core, open_worker_db  # noqa: E402
+from qoder_worker_mcp.core import WORKER_ID, ProtocolError as WorkerProtocolError, create_worker_core, open_worker_db  # noqa: E402
 
 
 @dataclass

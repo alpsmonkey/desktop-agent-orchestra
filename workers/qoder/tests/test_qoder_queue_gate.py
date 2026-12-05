@@ -7,13 +7,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "tools" / "qoder_queue_gate.py"
 MARKER = "[QODER-WORKER-AUTOMATION]"
 
 sys.path.insert(0, str(ROOT))
 
-from src.worker_mcp.core import open_worker_db
+from qoder_worker_mcp.core import open_worker_db
 
 
 class QueueGateTests(unittest.TestCase):
