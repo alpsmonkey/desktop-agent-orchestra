@@ -91,7 +91,7 @@ class OrchestrationServerTests(unittest.TestCase):
         env = os.environ.copy()
         env["ORCHESTRATION_DB"] = str(Path(self._temp.name) / "server-run.db")
         completed = subprocess.run(
-            [sys.executable, str(root / "orchestrator-run_server.py")],
+            [sys.executable, str(root / "orchestrator_run_server.py")],
             cwd=str(root),
             env=env,
             input="",
