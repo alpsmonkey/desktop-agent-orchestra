@@ -244,7 +244,7 @@ export function createWorkerCore(db) {
          ON a.decision_id = d.decision_id AND a.answer_version = d.answer_version
        WHERE d.run_id=? AND d.attempt_no=? AND d.status='ANSWERED' ORDER BY d.created_at ASC`,
     ).all(lease.run_id, lease.attempt_no);
-    return {
+    const response = {
       run_id: lease.run_id,
       task_group_id: lease.task_group_id,
       attempt_no: lease.attempt_no,
@@ -258,7 +258,17 @@ export function createWorkerCore(db) {
       artifact_dir: attempt.artifact_dir,
       checkpoint: attempt.checkpoint_json ? JSON.parse(attempt.checkpoint_json) : null,
       pending_decisions: pending,
+      // R3 2.1:反污染声明,固定字符串,与 Qoder 侧逐字一致
+      context_policy: 'IGNORE_SESSION_HISTORY_AND_MEMORY: 本响应的 task/acceptance_spec/checkpoint/pending_decisions 是本轮唯一事实源',
     };
+    // guide / guide_version:库中存在才返回;读取失败不抛错、不阻断 claim(增强信息,非授权链路)
+    try {
+      const guideRow = db.prepare("SELECT value FROM schema_meta WHERE key='worker_guide'").get();
+      if (guideRow?.value) response.guide = guideRow.value;
+      const guideVersionRow = db.prepare("SELECT value FROM schema_meta WHERE key='worker_guide_version'").get();
+      if (guideVersionRow?.value) response.guide_version = guideVersionRow.value;
+    } catch { /* schema_meta 无这些行或读取异常时省略字段,不返回 null */ }
+    return response;
   }
 
   // ============ checkpoint ============

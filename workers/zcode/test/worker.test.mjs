@@ -263,3 +263,26 @@ test('R2-claim-04 存在 RECONCILING 运行时 claim 返回 RECONCILING 状态',
   const r = core.claimOrResume({ claim_request_id: 'c2' });
   assert.deepEqual(r, { status: 'RECONCILING', run_id: claim.run_id });
 });
+
+// ============ R3:claim 指南透传 + 反污染声明 ============
+
+test('R3-claim-01 claim 携带 context_policy 固定串 + guide/guide_version(库中存在时)', () => {
+  const { db, core } = fixture();
+  db.prepare("INSERT OR REPLACE INTO schema_meta(key,value) VALUES('worker_guide','1. 领取后只看本响应字段;2. 不得读会话历史')").run();
+  db.prepare("INSERT OR REPLACE INTO schema_meta(key,value) VALUES('worker_guide_version','1.1.0')").run();
+  const claim = core.claimOrResume({ claim_request_id: 'c1' });
+  assert.equal(claim.context_policy, 'IGNORE_SESSION_HISTORY_AND_MEMORY: 本响应的 task/acceptance_spec/checkpoint/pending_decisions 是本轮唯一事实源');
+  assert.equal(claim.guide_version, '1.1.0');
+  assert.ok(claim.guide && claim.guide.length > 0);
+  // 其余字段不受影响
+  assert.equal(claim.run_id, 'run-zc-1');
+  assert.ok(claim.owner_token);
+});
+
+test('R3-claim-02 库中无 guide 行 → 字段省略(不返回 null),context_policy 仍恒在', () => {
+  const { core } = fixture();
+  const claim = core.claimOrResume({ claim_request_id: 'c1' });
+  assert.equal(claim.context_policy, 'IGNORE_SESSION_HISTORY_AND_MEMORY: 本响应的 task/acceptance_spec/checkpoint/pending_decisions 是本轮唯一事实源');
+  assert.equal('guide' in claim, false);
+  assert.equal('guide_version' in claim, false);
+});

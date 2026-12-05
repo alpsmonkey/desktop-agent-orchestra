@@ -63,7 +63,8 @@ rl.on('line', (line) => {
       catch (err) {
         const code = err.code ?? 'INTERNAL';
         if (code === 'INTERNAL') console.error(err);
-        reply(msg, { content: [{ type: 'text', text: JSON.stringify({ error: code, message: err.message }) }], isError: true });
+        // R3 2.2:错误结构统一为 {error: {code, message}}(与 Qoder 对齐)
+        reply(msg, { content: [{ type: 'text', text: JSON.stringify({ error: { code, message: err.message } }) }], isError: true });
       }
     } else if (msg.method === 'ping') {
       reply(msg, {});
