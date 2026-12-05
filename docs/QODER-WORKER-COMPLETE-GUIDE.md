@@ -2,7 +2,7 @@
 
 > 适用场景：把当前 Qoder Worker 整套实现复制到另一台 Windows 电脑，重新连接 Codex Desktop 并投入运行。  
 > 整理日期：2026-11-29  
-> 项目根目录示例：`D:\Code\orchestration-mcp`
+> 项目根目录示例：`<仓库根目录>`
 
 ## 1. 项目是什么
 
@@ -63,7 +63,7 @@ Codex Desktop
 | `orchestration_mcp/db.py` | SQLite 连接、schema migration、默认参数、server secret |
 | `orchestration_mcp/core.py` | 8 个编排工具的事务实现 |
 | `orchestration_mcp/server.py` | stdio MCP 工具注册和错误映射 |
-| `run_server.py` | Codex MCP 启动入口 |
+| `orchestrator_run_server.py` | Codex MCP 启动入口 |
 | `orchestration_watcher.py` | 可选状态轮询脚本；当前硬编码了本机路径 |
 
 Codex 侧 8 个工具：
@@ -81,8 +81,8 @@ Codex 侧 8 个工具：
 
 | 文件 | 作用 |
 |---|---|
-| `src/worker_mcp/core.py` | Worker 事务、租约、fencing、幂等、产物和结果提交 |
-| `src/worker_mcp/server.py` | 9 个 Worker 工具的 stdio MCP 注册 |
+| `workers/qoder/qoder_worker_mcp/core.py` | Worker 事务、租约、fencing、幂等、产物和结果提交 |
+| `workers/qoder/qoder_worker_mcp/server.py` | 9 个 Worker 工具的 stdio MCP 注册 |
 | `run_worker_server.py` | Qoder MCP 启动入口 |
 | `tools/qoder_queue_gate.py` | 模型调用前的只读队列预检 |
 | `.qoder/settings.local.json` | 项目级 `UserPromptSubmit` Hook |
@@ -119,16 +119,16 @@ Qoder Worker 9 个工具：
 ### 4.1 建议复制
 
 ```text
-orchestration-mcp/
+desktop-agent-orchestra/
 ├─ orchestration_mcp/
-├─ src/worker_mcp/
+├─ workers/qoder/qoder_worker_mcp/
 ├─ tools/
 │  └─ qoder_queue_gate.py
 ├─ test/
 ├─ tests/
-├─ run_server.py
+├─ orchestrator_run_server.py
 ├─ run_worker_server.py
-├─ schema.provisional.sql
+├─ protocol/schema.sql
 ├─ protocol.md
 ├─ protocol-v1.1.0-draft.md
 ├─ WORKER-V1.1.0-NOTICE.md
@@ -168,13 +168,13 @@ python --version
 示例：
 
 ```text
-D:\Code\orchestration-mcp
+<仓库根目录>
 ```
 
 打开 PowerShell：
 
 ```powershell
-cd D:\Code\orchestration-mcp
+cd <仓库根目录>
 $env:PYTHONPATH = '.'
 ```
 
@@ -185,7 +185,7 @@ $env:PYTHONPATH = '.'
 ```powershell
 python -m unittest discover -s test -v
 python -m unittest discover -s tests -v
-python -m py_compile tools\qoder_queue_gate.py src\worker_mcp\core.py src\worker_mcp\server.py run_worker_server.py
+python -m py_compile tools\qoder_queue_gate.py workers\qoder\qoder_worker_mcp\core.py workers\qoder\qoder_worker_mcp\server.py run_worker_server.py
 python -m json.tool .mcp.json
 python -m json.tool .qoder\settings.local.json
 ```
@@ -202,7 +202,7 @@ python -m json.tool .qoder\settings.local.json
 
 ```powershell
 $env:ORCHESTRATION_DB = "$env:USERPROFILE\.orchestration\state.db"
-$env:PYTHONPATH = 'D:\Code\orchestration-mcp'
+$env:PYTHONPATH = '<仓库根目录>'
 python -c "from orchestration_mcp.core import OrchestrationEngine; e=OrchestrationEngine(); print(e.db_path); e.close()"
 ```
 
@@ -237,7 +237,7 @@ python -c "from orchestration_mcp.core import OrchestrationEngine; e=Orchestrati
       "type": "stdio",
       "command": "D:\\Python\\python.exe",
       "args": [
-        "D:\\Code\\orchestration-mcp\\run_server.py"
+        "<仓库根目录>\\orchestrator_run_server.py"
       ],
       "env": {
         "PYTHONPATH": "D:\\Code\\orchestration-mcp",
@@ -308,7 +308,7 @@ python -c "from orchestration_mcp.core import OrchestrationEngine; e=Orchestrati
 创建证据目录：
 
 ```powershell
-New-Item -ItemType Directory -Force D:\Code\orchestration-mcp\probe\qoder\evidence
+New-Item -ItemType Directory -Force <仓库根目录>\probe\qoder\evidence
 ```
 
 Hook 只处理 Prompt 开头为 `[QODER-WORKER-AUTOMATION]` 的 `UserPromptSubmit`。普通用户对话不会触发队列查询。
@@ -319,7 +319,7 @@ Hook 只处理 Prompt 开头为 `[QODER-WORKER-AUTOMATION]` 的 `UserPromptSubmi
 
 | 配置 | 值 |
 |---|---|
-| 执行目录 | `D:\Code\orchestration-mcp` |
+| 执行目录 | `<仓库根目录>` |
 | 调度 | 每 120 秒 |
 | 输出模式 | `merged` |
 | 模型 | 当前账号可用模型 |
@@ -510,7 +510,7 @@ python tools\qoder_reliability_selftest.py
 
 ```text
 [QODER-WORKER-AUTOMATION]
-你是 qoder 的正式桌面执行器，不是协调者。只在 qoder-worker MCP 返回的 worktree 和 artifact_dir 内工作，不修改其他项目文件，不读取 ZCode 或 WorkBuddy 的答案与产物。证据日志：D:\Code\orchestration-mcp\probe\qoder\evidence\production-automation.log。
+你是 qoder 的正式桌面执行器，不是协调者。只在 qoder-worker MCP 返回的 worktree 和 artifact_dir 内工作，不修改其他项目文件，不读取 ZCode 或 WorkBuddy 的答案与产物。证据日志：<仓库根目录>\probe\qoder\evidence\production-automation.log。
 
 每轮步骤：
 1. 用 Bash 获取 UTC 时间和随机后缀，生成唯一 CLAIM_ID。

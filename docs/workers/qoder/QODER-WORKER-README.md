@@ -5,10 +5,10 @@ Qoder Desktop 侧的 Worker MCP，实现 `protocol.md` v1.0.0 的 Worker 工具�
 ## 目录
 
 ```text
-src/worker_mcp/core.py      Worker 事务、租约、fencing、幂等和结果提交
-src/worker_mcp/server.py    stdio MCP 注册与错误映射
+workers/qoder/qoder_worker_mcp/core.py      Worker 事务、租约、fencing、幂等和结果提交
+workers/qoder/qoder_worker_mcp/server.py    stdio MCP 注册与错误映射
 run_worker_server.py        启动入口
-schema.provisional.sql      开发夹具 DDL（生产禁止 bootstrap）
+protocol/schema.sql      开发夹具 DDL（生产禁止 bootstrap）
 test/                       Worker 单元/协议测试
 tools/qoder_reliability_selftest.py  R1-R7 权威库集成自测
 probe/qoder/               阶段 0 与可靠性证据
@@ -19,7 +19,7 @@ automation-prompt.md       专用 automation 提示词
 ## 启动
 
 ```powershell
-cd C:\Users\JJ\Documents\Qoder\2026-11-28\3135cd77\orchestration-mcp
+cd <仓库根目录>  # desktop-agent-orchestra
 $env:ORCHESTRATION_DB = "$env:USERPROFILE\.orchestration\state.db"
 python run_worker_server.py
 ```
@@ -33,7 +33,7 @@ stdout 只输出 JSON-RPC；banner 输出到 stderr。生产模式不会创建�
 - `server_secret` 只从 `schema_meta.server_secret` 读取
 - owner token 按 `sha256(run_id:attempt_no:claim_request_id:server_secret)` 派生
 
-仅测试可通过 `ORCHESTRATION_BOOTSTRAP=1` 使用 `schema.provisional.sql`；不要把该变量用于生产。
+仅测试可通过 `ORCHESTRATION_BOOTSTRAP=1` 使用 `protocol/schema.sql`；不要把该变量用于生产。
 
 ## 9 个工具
 
@@ -62,7 +62,7 @@ stdout 只输出 JSON-RPC；banner 输出到 stderr。生产模式不会创建�
 ```powershell
 $env:PYTHONPATH = '.'
 python -m unittest discover -s test -t . -v
-python -m py_compile src/worker_mcp/core.py src/worker_mcp/server.py run_worker_server.py
+python -m py_compile workers/qoder/qoder_worker_mcp/core.py workers/qoder/qoder_worker_mcp/server.py run_worker_server.py
 python tools/qoder_reliability_selftest.py
 ```
 

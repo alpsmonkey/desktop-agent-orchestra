@@ -23,11 +23,11 @@ python -m unittest discover -s tests -v
   "mcpServers": {
     "orchestration": {
       "command": "python",
-      "args": ["run_server.py"],
-      "cwd": "C:\\Users\\JJ\\Documents\\Qoder\\2026-11-28\\3135cd77\\orchestration-mcp",
+      "args": ["orchestrator_run_server.py"],
+      "cwd": "<仓库根目录>",
       "env": {
         "PYTHONPATH": ".",
-        "ORCHESTRATION_DB": "C:\\Users\\JJ\\.orchestration\\state.db"
+        "ORCHESTRATION_DB": "%USERPROFILE%\\.orchestration\\state.db"
       }
     }
   }

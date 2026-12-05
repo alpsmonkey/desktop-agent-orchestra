@@ -119,7 +119,7 @@ Worker 侧版本检查：读 `schema_meta.schema_version`，与 Worker 自身实
 
 ## 7. MCP Server 启动约定
 
-- 编排端入口：项目根目录执行 `python run_server.py`，以 stdio 模式启动。
+- 编排端入口：项目根目录执行 `python orchestrator_run_server.py`，以 stdio 模式启动。
 - 默认数据库：`%USERPROFILE%\.orchestration\state.db`；设置 `ORCHESTRATION_DB` 可覆盖。
 - 服务启动后向 stderr 输出 banner：`orchestration-mcp server started, protocol_version=1.1.0, schema_version=1`；stdout 仅用于 JSON-RPC。
 - stdio 消息格式：每行一个 JSON-RPC 2.0 对象。

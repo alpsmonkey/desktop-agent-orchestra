@@ -28,7 +28,7 @@ Codex Desktop（编排 MCP 服务端，8 工具）作为唯一协调者下发任
 | orchestration_mcp/db.py | SQLite schema、迁移、SCHEMA_VERSION=1、PROTOCOL_VERSION=1.1.0 |
 | orchestration_mcp/core.py | 编排核心事务逻辑（8 工具实现 + fencing） |
 | orchestration_mcp/server.py | stdio JSON-RPC MCP 服务器 + 工具 schema |
-| run_server.py | 启动入口，stderr 输出 banner |
+| orchestrator_run_server.py | 启动入口，stderr 输出 banner |
 | protocol.md | 协议权威文档 v1.0.0（冻结） |
 | protocol-v1.1.0-draft.md | v1.1.0 改进草案（Orca 借鉴，已部分落地） |
 | orchestration_watcher.py | 60s 只读轮询，写 watcher-status.json / watcher-events.log |
@@ -39,8 +39,8 @@ Codex Desktop（编排 MCP 服务端，8 工具）作为唯一协调者下发任
 
 | 文件 | 作用 |
 |---|---|
-| src/worker_mcp/core.py | Qoder Worker 核心（9 工具） |
-| src/worker_mcp/server.py | Qoder Worker stdio MCP 服务器 |
+| workers/qoder/qoder_worker_mcp/core.py | Qoder Worker 核心（9 工具） |
+| workers/qoder/qoder_worker_mcp/server.py | Qoder Worker stdio MCP 服务器 |
 | run_worker_server.py | 启动入口 |
 | .mcp.json | Qoder 项目级 MCP 注册（指向 run_worker_server.py） |
 | automation-prompt.md | Qoder automation 提示词模板（首行带 [QODER-WORKER-AUTOMATION] 标记） |
@@ -139,15 +139,15 @@ Windows x64；Python 3.14+（编排端 + Qoder Worker）；Node.js 22+（ZCode W
 
 ### 4.2 部署编排端
 
-    # 1. 复制 orchestration-mcp 整个目录到新电脑
-    cd <orchestration-mcp 目录>
+    # 1. git clone https://github.com/alpsmonkey/desktop-agent-orchestra.git 到新电脑
+    cd <<仓库根目录>（desktop-agent-orchestra）>
     $env:PYTHONPATH = '.'
     # 2. 初始化数据库（首次自动建表）
     python -c "from orchestration_mcp.db import connect, migrate; c = connect(); migrate(c); print('migrated')"
     # 3. 跑测试确认 42/42
     python -m unittest discover -s tests -v
     # 4. 启动验证（banner 应为 protocol_version=1.1.0, schema_version=1）
-    python run_server.py
+    python orchestrator_run_server.py
 
 ### 4.3 注册到 Codex Desktop
 
@@ -157,20 +157,20 @@ Windows x64；Python 3.14+（编排端 + Qoder Worker）；Node.js 22+（ZCode W
       "mcpServers": {
         "orchestration": {
           "command": "python",
-          "args": ["<orchestration-mcp 绝对路径>\\run_server.py"],
+          "args": ["<仓库根目录>\\orchestrator_run_server.py"],
           "env": {
-            "PYTHONPATH": "<orchestration-mcp 绝对路径>",
+            "PYTHONPATH": "<仓库根目录>",
             "ORCHESTRATION_DB": "C:\\Users\\<user>\\.orchestration\\state.db"
           }
         }
       }
     }
 
-任意项目若需使用编排能力，在该项目根再放一份指向同一 run_server.py 的 .mcp.json 即可。
+任意项目若需使用编排能力，在该项目根再放一份指向同一 orchestrator_run_server.py 的 .mcp.json 即可。
 
 ### 4.4 部署 Qoder Worker
 
-1. 编排端目录已含 Worker（src/worker_mcp + run_worker_server.py），无需单独复制
+1. 编排端目录已含 Worker（workers/qoder/qoder_worker_mcp + workers/qoder/run_worker_server.py），无需单独复制
 2. Qoder 项目根 .mcp.json 指向 run_worker_server.py（env 带 ORCHESTRATION_DB 和 PYTHONPATH）
 3. 创建 Qoder automation：专用最小会话，120s 间隔；Prompt 用 automation-prompt.md 模板，首行加 [QODER-WORKER-AUTOMATION]
 4. 配置 .qoder/settings.local.json（UserPromptSubmit → qoder_queue_gate.py，timeout 10s）
@@ -281,13 +281,13 @@ Worker 报障 → run 进 RECONCILING → Codex reconcile_run：resume_same_atte
 
 整目录复制：
 
-    orchestration-mcp/        # 编排端 + Qoder Worker（含 tools/qoder_queue_gate.py、.qoder/settings.local.json）
+    desktop-agent-orchestra/    # 编排端 + Qoder Worker + 一致性测试
     zcode-worker-mcp/         # ZCode Worker
     probe/zcode/worker-gate.mjs + worker-gate.cmd   # ZCode 门控脚本
 
 新电脑需要重建的配置（含机器特定路径）：
 
-1. Codex MCP 配置（指向 run_server.py）
+1. Codex MCP 配置（指向 orchestrator_run_server.py）
 2. Qoder 项目 .mcp.json（指向 run_worker_server.py）
 3. Qoder .qoder/settings.local.json（Hook 指向 qoder_queue_gate.py）
 4. ZCode ~/.zcode/cli/config.json（MCP server + UserPromptSubmit hook）
