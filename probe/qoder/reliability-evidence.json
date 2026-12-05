@@ -1,0 +1,86 @@
+{
+  "passed": true,
+  "results": [
+    {
+      "scenario": "R1",
+      "passed": true,
+      "expected": "one lease owner; second BUSY",
+      "actual": "a=RUNNING b=BUSY",
+      "evidence": {
+        "lease": {
+          "generation": 1,
+          "worker_instance_id": "r1-claim-a-20261128-065523"
+        },
+        "db": "C:\\Users\\JJ\\.orchestration\\state.db",
+        "run_id": "run-qoder-r1-20261128-065523-d0081a4a911c"
+      }
+    },
+    {
+      "scenario": "R2",
+      "passed": true,
+      "expected": "same claim_request_id recovers same generation/token",
+      "actual": "generation=1",
+      "evidence": {
+        "run_id": "run-qoder-r2-20261128-065523-d1cb9a8423a7",
+        "token_hash": "679f8dd4bae7"
+      }
+    },
+    {
+      "scenario": "R3",
+      "passed": true,
+      "expected": "old generation FENCE_REJECTED",
+      "actual": "FENCE_REJECTED",
+      "evidence": {
+        "run_id": "run-qoder-r3-20261128-065523-fe7bdbd49553",
+        "old_generation": 1,
+        "new_generation": 2
+      }
+    },
+    {
+      "scenario": "R4",
+      "passed": true,
+      "expected": "expired owner claim returns RECONCILING; no Worker retry",
+      "actual": "RECONCILING",
+      "evidence": {
+        "run_id": "run-qoder-r4-20261128-065523-bfd0660c9bb8",
+        "lease_expired_event": {
+          "seq": 221,
+          "payload_json": "{\"attempt_no\":1,\"generation\":1,\"previous_execution_status\":\"RUNNING\",\"run_id\":\"run-qoder-r4-20261128-065523-bfd0660c9bb8\"}"
+        }
+      }
+    },
+    {
+      "scenario": "R5",
+      "passed": true,
+      "expected": "late submit rejected after cancellation",
+      "actual": "CANCELLED_REJECTED",
+      "evidence": {
+        "run_id": "run-qoder-r5-20261128-065523-6d88c950c266",
+        "worker_run": {
+          "execution_status": "RUNNING",
+          "cancellation_status": "REQUESTED"
+        }
+      }
+    },
+    {
+      "scenario": "R6",
+      "passed": true,
+      "expected": "same idempotency key replays original ids/hashes",
+      "actual": "decision=decision-f1f668af8dc9; manifests=1",
+      "evidence": {
+        "run_id": "run-qoder-r6-20261128-065523-6b736a6b4301",
+        "manifest_hash": "2187ced3689794e7202483490c4a0db3d2e4e6b67e05fb656c9f2c3c31bf4c02"
+      }
+    },
+    {
+      "scenario": "R7",
+      "passed": true,
+      "expected": "10 successful writes refresh expiry and never fence",
+      "actual": "errors=0; expires=2026-11-28T07:05:23.447Z -> 2026-11-28T08:45:23.447Z",
+      "evidence": {
+        "run_id": "run-qoder-r7-20261128-065523-0e06acc1e690",
+        "errors": []
+      }
+    }
+  ]
+}
