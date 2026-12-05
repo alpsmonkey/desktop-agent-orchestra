@@ -78,7 +78,7 @@
 
 1. Codex 确认采纳范围（1/2/3/4 各自 yes/no）。
 2. 编排端实现 + 单测（35/35 基线基础上新增用例）。
-3. 编排端 banner 升为 `protocol_version=1.1.0, schema_version=2`。
+3. 编排端 banner 升为 `protocol_version=1.1.0, schema_version=1`。
 4. `schema_meta.schema_version` 同步升为 2。
 5. 下发 ZCode R3 指令 + Qoder R4 指令（Worker 需适配点以实际裁定为准）。
 6. 双方回归通过（ZCode ≥21/21、Qoder ≥27/27 基线 + 新用例）。

@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 
 SCHEMA_VERSION = 1
-PROTOCOL_VERSION = "1.1.0"
+PROTOCOL_VERSION = (Path(__file__).resolve().parent.parent / "protocol" / "VERSION").read_text(encoding="utf-8").strip()
 DEFAULT_LEASE_TTL_MS = 600000
 DEFAULT_ATTEMPT_BUDGET_MS = 3600000
 DEFAULT_POLL_INTERVAL_MS = 30000
@@ -247,6 +247,17 @@ def migrate(conn: sqlite3.Connection) -> int:
         ("protocol_version", PROTOCOL_VERSION),
     ):
         conn.execute("INSERT OR IGNORE INTO schema_meta(key,value) VALUES(?,?)", (meta_key, meta_value))
+    guide_path = Path(__file__).resolve().parent.parent / "protocol" / "worker-guide.md"
+    if guide_path.exists():
+        guide_text = guide_path.read_text(encoding="utf-8")
+        conn.execute(
+            "INSERT OR REPLACE INTO schema_meta(key,value) VALUES('worker_guide',?)",
+            (guide_text,),
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO schema_meta(key,value) VALUES('worker_guide_version',?)",
+            (PROTOCOL_VERSION,),
+        )
     conn.execute(
         "INSERT OR REPLACE INTO schema_meta(key,value) VALUES('protocol_version',?)",
         (PROTOCOL_VERSION,),
@@ -283,6 +294,10 @@ def ensure_server_secret(conn: sqlite3.Connection) -> str:
         conn.commit()
         return secret
     secret = uuid.uuid4().hex + uuid.uuid4().hex
+    conn.execute(
+        "INSERT OR REPLACE INTO schema_meta(key,value) VALUES('server_secret',?)",
+        (secret,),
+    )
     conn.execute(
         "INSERT OR IGNORE INTO server_secrets(key,value) VALUES('owner_token_secret',?)",
         (secret,),

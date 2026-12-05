@@ -279,7 +279,9 @@ class WorkerCore:
             ORDER BY d.created_at""",
             (run_id, attempt_no),
         ).fetchall()
-        return {
+        guide_row = self.conn.execute("SELECT value FROM schema_meta WHERE key='worker_guide'").fetchone()
+        guide_version_row = self.conn.execute("SELECT value FROM schema_meta WHERE key='worker_guide_version'").fetchone()
+        response = {
             "run_id": run_id,
             "task_group_id": run["task_group_id"],
             "attempt_no": attempt_no,
@@ -295,7 +297,13 @@ class WorkerCore:
             "artifact_dir": attempt["artifact_dir"],
             "checkpoint": json.loads(attempt["checkpoint_json"] or "{}"),
             "pending_decisions": [dict(row) for row in decisions],
+            "context_policy": "IGNORE_SESSION_HISTORY_AND_MEMORY: 本响应的 task/acceptance_spec/checkpoint/pending_decisions 是本轮唯一事实源",
         }
+        if guide_row is not None:
+            response["guide"] = guide_row["value"]
+        if guide_version_row is not None:
+            response["guide_version"] = guide_version_row["value"]
+        return response
 
     def claim_or_resume(self, args: dict[str, Any]) -> dict[str, Any]:
         worker_id = args.get("worker_id") or self.worker_id
