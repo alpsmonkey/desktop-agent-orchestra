@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "zcode-worker": {
+      "command": "node",
+      "args": ["${REPO_ROOT}/workers/zcode/src/server.mjs"],
+      "env": {
+        "ORCHESTRATION_DB": "${ORCHESTRATION_HOME}/state.db"
+      }
+    }
+  }
+}
