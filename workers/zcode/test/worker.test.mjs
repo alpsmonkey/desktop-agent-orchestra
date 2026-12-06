@@ -132,29 +132,31 @@ test('E-art-01 publish_artifact:路径逃逸被拒;合法路径登记并校验�
   assert.ok(ok.artifact_id);
 });
 
-test('E-renew-01 隐式续租:成功写入后 expires_at 按 max(current, now)+ttl 延长(FDB-01 裁定口径)', async () => {
+test('E-renew-01 隐式续租:成功写入后 expires_at 按 max(current, now)+ttl 延长(FDB-01 裁定口径)', (context) => {
   const { db, core } = fixture();
+  context.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2030, 0, 1) });
   db.prepare("INSERT OR REPLACE INTO schema_meta(key,value) VALUES('lease_ttl_ms','1000')").run();
   const claim = core.claimOrResume({ claim_request_id: 'c1' });
   const before = db.prepare('SELECT expires_at FROM leases WHERE run_id=?').get(claim.run_id).expires_at;
-  await new Promise((r) => setTimeout(r, 30));
+  context.mock.timers.tick(30);
   core.checkpoint({ run_id: claim.run_id, attempt_no: claim.attempt_no, generation: claim.generation, owner_token: claim.owner_token, idempotency_key: 'r1', checkpoint_json: { s: 1 } });
   const after = db.prepare('SELECT expires_at FROM leases WHERE run_id=?').get(claim.run_id).expires_at;
   const delta = Date.parse(after) - Date.parse(before);
-  assert.ok(delta > 900 && delta < 1100, `续租增量应≈ttl(1000ms),实测 ${delta}ms`);
+  assert.equal(delta, 1000);
 });
 
-test('E-renew-02 长活动不被 fence 掉:连续写入持续续租(对齐 Codex test_worker_run_never_fences_out_during_long_activity)', async () => {
+test('E-renew-02 长活动不被 fence 掉:连续写入持续续租(对齐 Codex test_worker_run_never_fences_out_during_long_activity)', (context) => {
   const { db, core } = fixture();
+  context.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2030, 0, 1) });
   db.prepare("INSERT OR REPLACE INTO schema_meta(key,value) VALUES('lease_ttl_ms','50')").run(); // 极短租约
   const claim = core.claimOrResume({ claim_request_id: 'c1' }); // 无隐式续租时 50ms 后必 FENCE
   for (let i = 1; i <= 10; i++) {
-    await new Promise((r) => setTimeout(r, 15));
+    context.mock.timers.tick(15);
     core.reportEvent({ run_id: claim.run_id, attempt_no: claim.attempt_no, generation: claim.generation, owner_token: claim.owner_token, idempotency_key: `e-${i}`, type: 'progress', payload: { i } });
   }
   const lease = db.prepare('SELECT * FROM leases WHERE run_id=?').get(claim.run_id);
   assert.equal(lease.released_at, null);
-  assert.ok(lease.expires_at > new Date().toISOString(), '租约仍在未来');
+  assert.equal(lease.expires_at, '2030-01-01T00:00:00.550Z');
 });
 
 // ============ R2:renew_lease ============

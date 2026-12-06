@@ -3,14 +3,15 @@ import json
 import sqlite3
 import sys
 import tempfile
-import time
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from qoder_worker_mcp.core import ProtocolError, WORKER_ID, _now, create_worker_core, open_worker_db
+from qoder_worker_mcp.core import ProtocolError, WORKER_ID, create_worker_core, open_worker_db
 
 
 class WorkerCoreTests(unittest.TestCase):
@@ -185,27 +186,28 @@ class WorkerCoreTests(unittest.TestCase):
     def test_renew_lease_extends_and_caps_duration(self) -> None:
         self._seed_run()
         self._configure_ttl(1000)
-        claim = self._claim("claim-renew")
-        before = self.conn.execute("SELECT expires_at FROM leases WHERE run_id=?", (claim["run_id"],)).fetchone()["expires_at"]
-        time.sleep(0.02)
-        renewed = self.core.renew_lease({**self._write_args(claim, "renew-1"), "extend_ms": 5000})
-        after = renewed["lease_expires_at"]
-        self.assertGreater(after, before)
+        with patch("qoder_worker_mcp.core.datetime", wraps=datetime) as clock:
+            clock.now.return_value = datetime(2030, 1, 1, tzinfo=timezone.utc)
+            claim = self._claim("claim-renew")
+            renewed = self.core.renew_lease({**self._write_args(claim, "renew-1"), "extend_ms": 5000})
+        self.assertEqual(renewed["lease_expires_at"], "2030-01-01T00:00:02.000Z")
 
     def test_write_success_implicitly_renews_lease_for_ten_rounds(self) -> None:
         self._seed_run()
         self._configure_ttl(50)
-        claim = self._claim("claim-implicit")
-        for index in range(10):
-            time.sleep(0.01)
-            args = self._write_args(claim, f"checkpoint-implicit-{index}")
-            self.core.checkpoint({**args, "checkpoint_json": {"index": index}})
+        with patch("qoder_worker_mcp.core.datetime", wraps=datetime) as clock:
+            clock.now.return_value = datetime(2030, 1, 1, tzinfo=timezone.utc)
+            claim = self._claim("claim-implicit")
+            for index in range(10):
+                clock.now.return_value += timedelta(milliseconds=15)
+                args = self._write_args(claim, f"checkpoint-implicit-{index}")
+                self.core.checkpoint({**args, "checkpoint_json": {"index": index}})
         lease = self.conn.execute(
             "SELECT expires_at,released_at FROM leases WHERE run_id=?",
             (claim["run_id"],),
         ).fetchone()
         self.assertIsNone(lease["released_at"])
-        self.assertGreater(lease["expires_at"], _now())
+        self.assertEqual(lease["expires_at"], "2030-01-01T00:00:00.550Z")
 
     def test_yield_then_answered_decision_is_consumed_by_next_generation(self) -> None:
         self._seed_run()
