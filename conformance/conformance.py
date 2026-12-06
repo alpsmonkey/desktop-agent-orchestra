@@ -27,6 +27,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from orchestration_mcp.core import OrchestrationEngine  # noqa: E402
+from orchestration_mcp.version import PROTOCOL_VERSION  # noqa: E402
 
 
 class WorkerClient:
@@ -111,12 +112,13 @@ class ConformanceSuite:
 
     def run(self, worker_id: str = "qoder") -> None:
         init = self.client.call("initialize", {})
-        self.check("initialize returns protocol_version", bool(init.get("result", {}).get("protocol_version")), json.dumps(init)[:200])
+        announced_version = init.get("result", {}).get("protocol_version")
+        self.check("initialize returns the current protocol_version", announced_version == PROTOCOL_VERSION, str(announced_version))
 
         d1 = self.dispatch("conf-no-task", worker_id)
         claim = self.client.tool("claim_or_resume", {"worker_id": worker_id, "claim_request_id": f"conf-{time.time_ns()}", "worker_instance_id": "conf"})
         self.check("claim returns run_id", claim.get("run_id") == d1["run_ids"][0], json.dumps(claim)[:300])
-        self.check("claim carries guide_version", claim.get("guide_version") == "1.1.0", str(claim.get("guide_version")))
+        self.check("claim carries guide and guide_version", claim.get("guide_version") == PROTOCOL_VERSION and bool(claim.get("guide")), str(claim.get("guide_version")))
         self.check("claim carries context_policy", "IGNORE_SESSION_HISTORY" in str(claim.get("context_policy", "")), str(claim.get("context_policy")))
 
         run_id = claim["run_id"]

@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import * as crypto from 'node:crypto';
 import { openDb, createWorkerCore, tx } from '../src/core.mjs';
 
 function fixture() {
@@ -37,8 +36,8 @@ function fixture() {
 // 模拟 Codex answer_decision(编排端职责)
 function codexAnswer(db, decisionId) {
   tx(db, () => {
-    db.prepare("INSERT INTO decision_answers(decision_id,answer_version,answer,actor,created_at) VALUES(?,?,?,?,datetime('now'))")
-      .run(decisionId, 1, '使用 SQLite', 'codex');
+    db.prepare("INSERT INTO decision_answers(decision_id,answer_version,answer,actor,idempotency_key,created_at) VALUES(?,?,?,?,?,datetime('now'))")
+      .run(decisionId, 1, '使用 SQLite', 'codex', `answer-${decisionId}`);
     db.prepare("UPDATE decision_requests SET status='ANSWERED', answer_version=1, answered_at=datetime('now') WHERE decision_id=?")
       .run(decisionId);
     db.prepare("UPDATE worker_runs SET execution_status='READY' WHERE run_id=(SELECT run_id FROM decision_requests WHERE decision_id=?)")
@@ -243,17 +242,47 @@ test('R2-fail-04 已 SUBMITTED → TERMINAL_REJECTED', () => {
 
 // ============ R2:publish_artifact 重发布 / claim RECONCILING ============
 
-test('R2-art-01 文件内容变更后重新 publish 写入新哈希', () => {
+test('R2-art-01 同名不同内容 artifact 被拒绝', () => {
   const { db, core, artifactFile } = fixture();
   const claim = core.claimOrResume({ claim_request_id: 'c1' });
   const p1 = core.publishArtifact({ run_id: claim.run_id, attempt_no: claim.attempt_no, generation: claim.generation, owner_token: claim.owner_token, idempotency_key: 'pa1', name: 'report.md', path: artifactFile });
   const h1 = db.prepare('SELECT sha256 FROM artifacts WHERE artifact_id=?').get(p1.artifact_id).sha256;
+  const same = core.publishArtifact({ ...claim, idempotency_key: 'pa-same', name: 'report.md', path: artifactFile });
+  assert.deepEqual(same, p1);
   fs.writeFileSync(artifactFile, '# report v2\n');
-  const p2 = core.publishArtifact({ run_id: claim.run_id, attempt_no: claim.attempt_no, generation: claim.generation, owner_token: claim.owner_token, idempotency_key: 'pa2', name: 'report.md', path: artifactFile });
-  const h2 = db.prepare('SELECT sha256 FROM artifacts WHERE artifact_id=?').get(p2.artifact_id).sha256;
-  assert.equal(p1.artifact_id, p2.artifact_id);
-  assert.notEqual(h1, h2);
-  assert.equal(h2, crypto.createHash('sha256').update(fs.readFileSync(artifactFile)).digest('hex'));
+  assert.throws(() => core.publishArtifact({ run_id: claim.run_id, attempt_no: claim.attempt_no, generation: claim.generation, owner_token: claim.owner_token, idempotency_key: 'pa2', name: 'report.md', path: artifactFile }), /ARTIFACT_CONFLICT/);
+  assert.equal(db.prepare('SELECT sha256 FROM artifacts WHERE artifact_id=?').get(p1.artifact_id).sha256, h1);
+  assert.throws(() => core.submitResult({ ...claim, idempotency_key: 'submit-conflict', artifacts: [{ name: 'report.md', path: artifactFile }] }), /ARTIFACT_CONFLICT/);
+});
+
+test('publish and submit reject files outside the attempt after resolving the path', () => {
+  const { core, dir, db } = fixture();
+  const claim = core.claimOrResume({ claim_request_id: 'path-check' });
+  const outsideDir = path.join(dir, 'outside');
+  fs.mkdirSync(outsideDir);
+  fs.writeFileSync(path.join(outsideDir, 'sample.txt'), 'outside');
+  const alias = path.join(claim.artifact_dir, 'outside-link');
+  fs.symlinkSync(outsideDir, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  const candidates = [
+    `${claim.artifact_dir}${path.sep}..${path.sep}outside${path.sep}sample.txt`,
+    path.join(alias, 'sample.txt'),
+  ];
+  for (const [index, candidate] of candidates.entries()) {
+    const artifact = { name: 'outside', path: candidate };
+    assert.throws(() => core.publishArtifact({ ...claim, ...artifact, idempotency_key: `publish-${index}` }), /PATH_ESCAPE/);
+    assert.throws(() => core.submitResult({ ...claim, artifacts: [artifact], idempotency_key: `submit-${index}` }), /PATH_ESCAPE/);
+  }
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM artifacts').get().count, 0);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM result_manifests').get().count, 0);
+});
+
+test('startup accepts legacy database versions and rejects an unknown version', () => {
+  const { db, dir } = fixture();
+  const dbPath = path.join(dir, 'state.db');
+  db.prepare("UPDATE schema_meta SET value='1.0.0' WHERE key='protocol_version'").run();
+  openDb(dbPath).close();
+  db.prepare("UPDATE schema_meta SET value='99.0.0' WHERE key='protocol_version'").run();
+  assert.throws(() => openDb(dbPath), /PROTOCOL_INCOMPATIBLE/);
 });
 
 test('R2-claim-04 存在 RECONCILING 运行时 claim 返回 RECONCILING 状态', () => {

@@ -8,8 +8,9 @@ import time
 import uuid
 from pathlib import Path
 
+from .version import PROTOCOL_VERSION, read_protocol_resource, validate_protocol_version
+
 SCHEMA_VERSION = 1
-PROTOCOL_VERSION = (Path(__file__).resolve().parent.parent / "protocol" / "VERSION").read_text(encoding="utf-8").strip()
 DEFAULT_LEASE_TTL_MS = 600000
 DEFAULT_ATTEMPT_BUDGET_MS = 3600000
 DEFAULT_POLL_INTERVAL_MS = 30000
@@ -231,6 +232,10 @@ def migrate(conn: sqlite3.Connection) -> int:
     )
     row = conn.execute("SELECT value FROM schema_meta WHERE key='schema_version'").fetchone()
     current = int(row["value"]) if row else 0
+    if not 0 <= current <= SCHEMA_VERSION:
+        raise ValueError(f"unsupported database schema version: {current}")
+    protocol = conn.execute("SELECT value FROM schema_meta WHERE key='protocol_version'").fetchone()
+    validate_protocol_version(protocol["value"] if protocol else None)
     for version in range(current + 1, SCHEMA_VERSION + 1):
         conn.executescript(MIGRATIONS[version])
         conn.execute(
@@ -247,17 +252,10 @@ def migrate(conn: sqlite3.Connection) -> int:
         ("protocol_version", PROTOCOL_VERSION),
     ):
         conn.execute("INSERT OR IGNORE INTO schema_meta(key,value) VALUES(?,?)", (meta_key, meta_value))
-    guide_path = Path(__file__).resolve().parent.parent / "protocol" / "worker-guide.md"
-    if guide_path.exists():
-        guide_text = guide_path.read_text(encoding="utf-8")
-        conn.execute(
-            "INSERT OR REPLACE INTO schema_meta(key,value) VALUES('worker_guide',?)",
-            (guide_text,),
-        )
-        conn.execute(
-            "INSERT OR REPLACE INTO schema_meta(key,value) VALUES('worker_guide_version',?)",
-            (PROTOCOL_VERSION,),
-        )
+    conn.executemany(
+        "INSERT OR REPLACE INTO schema_meta(key,value) VALUES(?,?)",
+        (("worker_guide", read_protocol_resource("worker-guide.md")), ("worker_guide_version", PROTOCOL_VERSION)),
+    )
     conn.execute(
         "INSERT OR REPLACE INTO schema_meta(key,value) VALUES('protocol_version',?)",
         (PROTOCOL_VERSION,),

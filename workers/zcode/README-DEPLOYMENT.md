@@ -1,6 +1,6 @@
 # ZCode Worker · 完整总结与异机复用指南
 
-> 版本:v1.1.0(协议 protocol.md v1.0.0 / schema_version 1)
+> 当前协议 `1.1.0`，SQLite schema `1`。
 > 状态:**生产运行中** · 阶段 0/3/4/5 全部验收通过 · 门控空轮次零 token 已实测
 > 本机参考部署:`C:\Users\JJ\.zcode\workspace\default\orchestration\zcode-worker-mcp\`
 > 本文档:在任何一台新电脑上从零复用整套系统的完整说明
@@ -36,7 +36,7 @@ ZCode 桌面端执行任务(消耗 ZCode 自身订阅额度;夜间窗口 23:00�
 |---|---|---|
 | `src/core.mjs` | 410 | 数据核心:claim_or_resume 原子领取 / fencing(generation + owner_token 双哈希)/ 幂等 / 决策 / 产物 / 提交 / 隐式续租 / report_failure。**全部 SQL 隔离在此文件** |
 | `src/server.mjs` | 75 | stdio MCP 入口,注册 9 个工具,零第三方依赖(node:sqlite + node:crypto) |
-| `schema.provisional.sql` | 146 | 开发夹具 DDL(已镜像 Codex 权威 schema)。**生产禁止 bootstrap**——只能连编排端已迁移的库 |
+| `../../protocol/schema.sql` | — | 共享开发夹具 DDL。正式部署连接编排端已初始化的库 |
 | `test/worker.test.mjs` | 265 | 协议符合性测试 **21 项**(原子领取/双实例 BUSY/响应丢失恢复/fencing/幂等冲突/终态保护/跨 generation 答案消费/隐式续租/失败上报/路径逃逸) |
 | `config.example.json` | — | MCP 挂载配置示例 |
 | `automation-prompt.md` | — | worker automation 提示词模板(生产形态:带门控标记) |
@@ -72,12 +72,10 @@ ZCode 桌面端执行任务(消耗 ZCode 自身订阅额度;夜间窗口 23:00�
 ### 步骤
 
 ```bash
-# 1. 复制本仓库目录到新机(保持相对结构)
-#    orchestration/zcode-worker-mcp/{src,test,schema.provisional.sql,config.example.json,...}
+# 1. 克隆 desktop-agent-orchestra，保留 protocol 和 workers/zcode 的相对位置
 
 # 2. 跑测试(bootstrap 夹具模式,不需要真实库)
-cd orchestration/zcode-worker-mcp
-node --test test/worker.test.mjs     # 预期 21/21 通过
+node --test workers/zcode/test/worker.test.mjs
 
 # 3. 把 Worker MCP 注册进 ZCode 共享配置(~/.zcode/cli/config.json)
 #    mcp.servers 增加:

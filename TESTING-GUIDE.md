@@ -1,11 +1,12 @@
 # 新电脑验收测试指南
 
-目标：在另一台电脑上验证本仓库能装起来、测试全绿、编排 MCP 和 Worker MCP 都能启动。全程不需要真实 GUI Agent 参与。
+在另一台电脑上验证 Python 安装、编排 MCP、Qoder Worker MCP 和 ZCode Worker MCP。自动化测试覆盖 MCP 与 SQLite 协议，桌面会话和定时触发需要在各客户端执行实际验收。
 
 ## 前置条件
 
 - Windows，PowerShell 7（pwsh）
 - Python ≥ 3.10（代码使用了 `X | None` 语法）
+- Node.js 24（运行 ZCode Worker 测试）
 - Git
 - 可访问 GitHub（clone 用）
 
@@ -16,32 +17,36 @@ git clone https://github.com/alpsmonkey/desktop-agent-orchestra.git
 cd desktop-agent-orchestra
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -e .
+python -m pip install .
+python tools/smoke_installed_mcp.py
+python -m pip install 'pytest>=9,<10'
 ```
 
-验收：`pip install -e .` 无报错；`orchestration-server --help` 不再报"找不到命令"（console script 已注册）。
+安装验证会从临时目录启动两个已安装的 MCP 入口，给两端发送 `initialize`。两条输出都应显示 `MCP initialize passed`。
 
 ## 2. 单元测试
 
 ```powershell
 python -m pytest tests workers/qoder/tests -q
+node --test workers/zcode/test/worker.test.mjs
 ```
 
-验收：**98 passed, 6 subtests passed**，0 failed。
+Python 和 Node 测试均应无失败。Python 测试会分别启动两个 Qoder 或 ZCode MCP 进程，检查竞争领取、进程被终止后的恢复、检查点保留和旧租约拒绝。
 
 ## 3. 一致性测试（Worker 黑盒契约）
 
 ```powershell
-python conformance/conformance.py --worker-cmd "python workers/qoder/run_worker_server.py"
+python conformance/conformance.py --worker-cmd qoder-worker-server
+python conformance/conformance.py --worker-id zcode --worker-cmd "node workers/zcode/src/server.mjs"
 ```
 
-验收：末尾输出 `passed: 14  failed: 0`，全部 PASS。它验证的契约点：
+两次运行均应输出 `passed: 14  failed: 0`。下表列出覆盖的契约点。
 
 | 用例 | 验证什么 |
 |------|----------|
-| initialize returns protocol_version | MCP 握手带协议版本 |
+| initialize returns the current protocol_version | MCP 握手报告当前编排协议版本 |
 | claim returns run_id | 领取返回正确的 run |
-| claim carries guide_version | claim 响应带指南版本 |
+| claim carries guide and guide_version | claim 响应带指南正文和对应版本 |
 | claim carries context_policy | claim 响应带反污染声明 |
 | old token rejected as FENCE_REJECTED | 过期令牌被拒 |
 | checkpoint accepted | 正常检查点 |
@@ -57,8 +62,8 @@ python conformance/conformance.py --worker-cmd "python workers/qoder/run_worker_
 ## 4. 编排 MCP 启动自检
 
 ```powershell
-$env:ORCHESTRATION_DB = "$env:TEMP\orchestra-test.db"
-python orchestrator_run_server.py
+$env:ORCHESTRATION_DB = Join-Path ([System.IO.Path]::GetTempPath()) "orchestra-test-$([guid]::NewGuid()).db"
+orchestration-server
 ```
 
 看到 stderr 输出以下 banner（stdout 保持安静）后按 Ctrl+C 结束：
@@ -72,9 +77,7 @@ orchestration-mcp server started, protocol_version=1.1.0, schema_version=1
 ## 5. Worker MCP 启动自检
 
 ```powershell
-$env:ORCHESTRATION_DB = "$env:TEMP\orchestra-test.db"
-$env:PYTHONPATH = (Get-Location).Path + ';workers\qoder'
-python workers/qoder/run_worker_server.py
+qoder-worker-server
 ```
 
 看到 stderr 输出以下 banner 后按 Ctrl+C 结束：
@@ -83,13 +86,21 @@ python workers/qoder/run_worker_server.py
 qoder-worker-mcp server started, protocol_version=1.1.0, schema_version=1
 ```
 
-注意：如果用第 4 步的临时库，先手动把它初始化（跑一次第 2 步测试或第 6 步 smoke 都会建表）。Worker 不建表，库不存在会报 `DB_NOT_INITIALIZED`，这是预期行为，说明 Worker 严格遵守"不自行建表"。
+沿用第 4 步的 PowerShell 会话和临时库路径。若报告 `DB_NOT_INITIALIZED`，先启动一次 `orchestration-server`，看到启动信息后退出，再启动 Worker。
 
 ## 6. 数据库初始化与读取 smoke
 
 ```powershell
 python -c "from orchestration_mcp.core import OrchestrationEngine; e = OrchestrationEngine(); e.close(); print('orchestrator DB ready')"
-python -c "import sqlite3; c = sqlite3.connect(r'%USERPROFILE%\.orchestration\state.db'); print('tables:', [r[0] for r in c.execute('select name from sqlite_master where type=""table"" order by name')])"
+@'
+import os
+import sqlite3
+from pathlib import Path
+
+with sqlite3.connect(Path(os.environ["ORCHESTRATION_DB"]).resolve().as_uri() + "?mode=ro", uri=True) as conn:
+    print("tables:", [row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")])
+    print("guide and versions:", conn.execute("SELECT key, length(value) FROM schema_meta WHERE key LIKE 'worker_guide%' OR key LIKE '%version'").fetchall())
+'@ | python -
 ```
 
 验收：
@@ -115,6 +126,7 @@ python tools/gen_mcp_config.py
 
 ```powershell
 $env:ORCHESTRATION_HOME = "$env:TEMP\orchestra-watch"
+Remove-Item Env:ORCHESTRATION_DB
 python -c "import os, importlib.util; spec = importlib.util.spec_from_file_location('w', 'tools/orchestration_watcher.py'); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); print('DB:', m.DB_PATH); print('STATUS:', m.STATUS_PATH); print('EVENTS:', m.EVENTS_PATH)"
 ```
 
@@ -124,19 +136,13 @@ python -c "import os, importlib.util; spec = importlib.util.spec_from_file_locat
 
 | # | 项目 | 预期 |
 |---|------|------|
-| 1 | `pip install -e .` | 成功，console scripts 注册 |
-| 2 | 单元测试 | 98 passed |
-| 3 | 一致性测试 | 14 passed |
+| 1 | `python -m pip install .` | 两个已安装入口通过 MCP 握手 |
+| 2 | Python、Node 与跨进程恢复测试 | 全部通过 |
+| 3 | Qoder、ZCode 一致性测试 | 每端 14 项通过 |
 | 4 | 编排 MCP banner | protocol_version=1.1.0 |
 | 5 | Worker MCP banner | protocol_version=1.1.0 |
 | 6 | 数据库表与 guide 行 | 核心表齐全，`worker_guide` 存在 |
 | 7 | `gen_mcp_config.py` | 路径是本机路径 |
 | 8 | Watcher 环境变量路径 | 指向临时目录 |
 
-9 项全部通过，说明仓库在这台电脑上完整可用。
-
-## 已知注意事项
-
-- 第 5 步如果用全新的空库路径启动 Worker，会看到 `DB_NOT_INITIALIZED`。这不是 Bug，是协议设计：Worker 不建表。想跑 Worker banner，先用第 6 步第一条命令把库初始化。
-- 全部测试和自检都只读本机文件库，不联网、不启动 GUI、不抢占桌面。
-- 这台电脑的 `C:\Users\<用户名>\.orchestration\state.db` 是全新数据库，会自动生成新的 `server_secret`，与原电脑的租约互不影响。
+桌面验收时，在各客户端挂载 Worker MCP 后新建专用会话，启用定时 automation。分别观察空队列跳过、自动领取、检查点续跑、提交产物和 Codex 验收。

@@ -4,7 +4,7 @@
       "type": "stdio",
       "protocolVersion": "2024-11-05",
       "command": "python",
-      "args": ["${REPO_ROOT}/run_worker_server.py"],
+      "args": ["${REPO_ROOT}/workers/qoder/run_worker_server.py"],
       "env": {
         "ORCHESTRATION_DB": "${ORCHESTRATION_HOME}/state.db",
         "PYTHONPATH": "${REPO_ROOT}"

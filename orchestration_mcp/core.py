@@ -14,6 +14,7 @@ from typing import Any
 
 from .db import (
     DEFAULT_LEASE_TTL_MS,
+    PROTOCOL_VERSION,
     SCHEMA_VERSION,
     _new_id,
     _utc_now,
@@ -124,13 +125,26 @@ def _append_event(
     return int(cursor.lastrowid)
 
 
+def _prepare_attempt_dir(directory: str | Path) -> str:
+    try:
+        attempt_path = Path(directory).expanduser().resolve()
+        attempt_path.mkdir(parents=True, exist_ok=True)
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise ProtocolError("MISSING_ATTEMPT_DIR", f"cannot prepare attempt directory {directory}: {exc}") from None
+    return str(attempt_path)
+
+
 class OrchestrationEngine:
     def __init__(self, db_path: Path | None = None):
         self.db_path = db_path or None
         self.conn = connect(self.db_path)
-        migrate(self.conn)
-        self.secret = ensure_server_secret(self.conn)
-        self.lease_ttl_ms = get_meta_int(self.conn, "lease_ttl_ms", DEFAULT_LEASE_TTL_MS)
+        try:
+            migrate(self.conn)
+            self.secret = ensure_server_secret(self.conn)
+            self.lease_ttl_ms = get_meta_int(self.conn, "lease_ttl_ms", DEFAULT_LEASE_TTL_MS)
+        except Exception:
+            self.conn.close()
+            raise
 
     def close(self) -> None:
         self.conn.close()
@@ -166,6 +180,10 @@ class OrchestrationEngine:
         cached = _record_idempotency(self.conn, "codex", "dispatch_group", dispatch_id, content_hash)
         if cached:
             return cached
+        for worker_id in worker_ids:
+            if not attempt_dirs.get(worker_id, "").strip():
+                raise ProtocolError("MISSING_ATTEMPT_DIR", f"attempt_dirs missing worker_id={worker_id}")
+        prepared_dirs = {worker_id: _prepare_attempt_dir(attempt_dirs[worker_id]) for worker_id in worker_ids}
         now = _utc_now()
         task_group_id = _new_id("group")
         run_ids = []
@@ -186,9 +204,7 @@ class OrchestrationEngine:
                     VALUES(?,?,?,1,'PENDING','NOT_STARTED','NONE',?,?)""",
                     (run_id, task_group_id, worker_id, now, now),
                 )
-                attempt_dir = attempt_dirs.get(worker_id, "")
-                if not attempt_dir:
-                    raise ProtocolError("MISSING_ATTEMPT_DIR", f"attempt_dirs missing worker_id={worker_id}")
+                attempt_dir = prepared_dirs[worker_id]
                 self.conn.execute(
                     "INSERT INTO attempts(run_id,attempt_no,worktree_dir,artifact_dir,status,checkpoint_json) VALUES(?,1,?,?,'PENDING','{}')",
                     (run_id, attempt_dir, attempt_dir),
@@ -269,7 +285,8 @@ class OrchestrationEngine:
                     "unverifiable": [_row_dict(record) for record in unverifiable],
                     "last_seq": events[-1]["seq"] if events else after_seq,
                     "timedOut": bool(events) is False and timeout_ms > 0,
-                    "protocol_version": SCHEMA_VERSION,
+                    "protocol_version": PROTOCOL_VERSION,
+                    "schema_version": SCHEMA_VERSION,
                 }
                 return result
             time.sleep(0.1)
@@ -567,6 +584,11 @@ class OrchestrationEngine:
             now = _utc_now()
             new_attempt = run["current_attempt"]
             new_execution_status = run["execution_status"]
+            if decision in ("resume_same_attempt", "new_attempt_retry"):
+                self.conn.execute(
+                    "UPDATE leases SET released_at=? WHERE run_id=? AND attempt_no=? AND released_at IS NULL",
+                    (now, run_id, run["current_attempt"]),
+                )
             if decision == "resume_same_attempt":
                 new_execution_status = "READY"
                 self.conn.execute(
@@ -585,8 +607,10 @@ class OrchestrationEngine:
                     (run_id, run["current_attempt"]),
                 ).fetchone()
                 base_artifact = attempt_row["artifact_dir"] if attempt_row else ""
-                parent = Path(base_artifact).parent if base_artifact else Path(f".orchestration/{run_id}")
-                new_artifact_dir = str(parent / f"attempt-{new_attempt}")
+                previous_dir = Path(base_artifact) if base_artifact else Path(f".orchestration/{run_id}/attempt-{run['current_attempt']}")
+                previous_suffix = f"attempt-{run['current_attempt']}"
+                prefix = previous_dir.name.removesuffix(previous_suffix) if previous_dir.name.endswith(previous_suffix) else f"{previous_dir.name}-"
+                new_artifact_dir = _prepare_attempt_dir(previous_dir.with_name(f"{prefix}attempt-{new_attempt}"))
                 self.conn.execute(
                     "INSERT INTO attempts(run_id,attempt_no,worktree_dir,artifact_dir,status,checkpoint_json) VALUES(?,?,?,?,'PENDING','{}')",
                     (run_id, new_attempt, new_artifact_dir, new_artifact_dir),

@@ -1,4 +1,4 @@
-"""Qoder Worker data core for orchestration protocol v1.0.0."""
+"""Qoder Worker data core for the desktop orchestration protocol."""
 
 from __future__ import annotations
 
@@ -13,12 +13,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from orchestration_mcp.version import PROTOCOL_VERSION, read_protocol_resource, validate_protocol_version
+
 WORKER_ID = "qoder"
-PROTOCOL_VERSION = "1.0.0"
 SCHEMA_VERSION = "1"
 DEFAULT_LEASE_TTL_MS = 600000
-REPO_ROOT = Path(__file__).resolve().parents[3]
-SCHEMA_PATH = REPO_ROOT / "protocol" / "schema.sql"
 
 REQUIRED_TABLES = {
     "schema_meta",
@@ -88,8 +87,9 @@ def open_worker_db(path: str | os.PathLike[str] | None = None, *, bootstrap: boo
     conn.execute("PRAGMA foreign_keys=ON")
     conn.execute("PRAGMA busy_timeout=10000")
     if bootstrap:
-        conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+        conn.executescript(read_protocol_resource("schema.sql"))
         conn.execute("INSERT OR IGNORE INTO schema_meta(key,value) VALUES('schema_version',?)", (SCHEMA_VERSION,))
+        conn.execute("INSERT OR IGNORE INTO schema_meta(key,value) VALUES('protocol_version',?)", (PROTOCOL_VERSION,))
         if conn.execute("SELECT 1 FROM schema_meta WHERE key='server_secret'").fetchone() is None:
             conn.execute(
                 "INSERT INTO schema_meta(key,value) VALUES('server_secret',?)",
@@ -108,6 +108,13 @@ def open_worker_db(path: str | os.PathLike[str] | None = None, *, bootstrap: boo
     if version_row["value"] != SCHEMA_VERSION:
         conn.close()
         raise ProtocolError("SCHEMA_INCOMPATIBLE", f"schema_version={version_row['value']} expected {SCHEMA_VERSION}")
+
+    protocol_row = conn.execute("SELECT value FROM schema_meta WHERE key='protocol_version'").fetchone()
+    try:
+        validate_protocol_version(protocol_row["value"] if protocol_row else None)
+    except ValueError as exc:
+        conn.close()
+        raise ProtocolError("PROTOCOL_INCOMPATIBLE", str(exc)) from None
 
     tables = {row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     missing = REQUIRED_TABLES - tables
@@ -562,6 +569,8 @@ class WorkerCore:
                 (run["run_id"], lease["attempt_no"], name),
             ).fetchone()
             if existing:
+                if existing["sha256"].lower() != actual_hash:
+                    raise ProtocolError("ARTIFACT_CONFLICT", "same attempt and artifact name already has different content")
                 return {"artifact_id": existing["artifact_id"], "sha256": existing["sha256"]}
             artifact_id = _new_id("artifact")
             conn.execute(
@@ -627,6 +636,12 @@ class WorkerCore:
                 declared = artifact.get("sha256")
                 if declared and declared.lower() != actual_hash:
                     raise ProtocolError("HASH_MISMATCH", f"declared sha256 mismatch for artifact {name}")
+                published = conn.execute(
+                    "SELECT sha256 FROM artifacts WHERE run_id=? AND attempt_no=? AND name=?",
+                    (run["run_id"], lease["attempt_no"], name),
+                ).fetchone()
+                if published and published["sha256"].lower() != actual_hash:
+                    raise ProtocolError("ARTIFACT_CONFLICT", f"artifact {name} differs from the published content")
                 artifacts.append({"name": name, "path": resolved, "sha256": actual_hash})
 
             manifest = {

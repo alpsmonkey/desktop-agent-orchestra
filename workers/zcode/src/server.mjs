@@ -1,4 +1,4 @@
-// ZCode Worker MCP · stdio 入口(协议 v1.0.0)
+// ZCode Worker MCP · stdio 入口
 // 用法:node src/server.mjs [--db <path>]
 // 未经 ORCHESTRATION_DB 或 --db 指定时,使用契约默认路径 %USERPROFILE%\.orchestration\state.db
 import * as readline from 'node:readline';

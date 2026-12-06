@@ -1,0 +1,37 @@
+name: Desktop MCP checks
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        python: ['3.10', '3.13']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install and smoke test Python wheel
+        run: |
+          python -m pip install .
+          python tools/smoke_installed_mcp.py
+      - name: Python tests and cross-process lease recovery
+        run: |
+          python -m pip install "pytest>=9,<10"
+          python -m pytest tests workers/qoder/tests -q
+      - name: Qoder MCP conformance
+        run: python conformance/conformance.py --worker-cmd qoder-worker-server
+      - name: ZCode Node tests
+        run: node --test workers/zcode/test/worker.test.mjs
+      - name: ZCode MCP conformance
+        run: python conformance/conformance.py --worker-id zcode --worker-cmd "node workers/zcode/src/server.mjs"

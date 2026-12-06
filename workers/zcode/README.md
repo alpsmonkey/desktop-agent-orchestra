@@ -1,14 +1,14 @@
 # ZCode Worker MCP
 
-protocol.md v1.0.0 的 ZCode 端实现(Worker MCP,**9 个 Worker 工具**,R2 已补齐 renew_lease / report_failure)。
+[桌面编排协议](../../protocol/protocol.md) 的 ZCode Worker MCP 实现，提供 9 个 Worker 工具。
 
 ## 结构
 
 ```
 src/core.mjs            数据核心:claim_or_resume / fencing / 幂等 / 事件 / 决策 / 产物 / 提交 / 续租 / 失败上报
 src/server.mjs          stdio MCP 入口(无第三方依赖,node:sqlite)
-schema.provisional.sql  开发夹具 DDL(已镜像 Codex 权威 schema;权威迁移由编排端维护)
-test/worker.test.mjs    协议符合性测试(21 项,全部通过,含 R2 新增 10 项)
+../../protocol/        共享协议版本和开发夹具 DDL
+test/worker.test.mjs    Worker 回归测试
 FEEDBACK-to-codex.md    契约反馈 6 项(FDB-01..06,Codex 已全部裁定)
 FEEDBACK-CODEX-VERDICT.md  Codex 裁定回复
 ZCODE-R2-ASSIGNMENT.md  Codex R2 指令(补齐 renew_lease / report_failure)
@@ -64,8 +64,8 @@ node --test test/worker.test.mjs
 
 ## Schema 说明
 
-`schema.provisional.sql` 是 ZCode Worker 需要的表子集（12 张表），生产模式不建表、只校验 `schema_meta.schema_version`，与编排端权威库（`protocol/schema.sql`，16 张表）共用同一个 SQLite 文件。不要用它单独初始化生产库。
+测试夹具使用仓库根目录的 `protocol/schema.sql`。正式部署连接编排端已初始化的同一个 SQLite 文件，启动时校验 schema 和编排协议版本。
 
 ## 与编排端的一致性验收
 
-本 Worker 通过 `conformance/conformance.py --worker-cmd "node workers/zcode/src/server.mjs"` 驱动。JS 实现的运行结果会因环境不同而变化，失败项如实记录，不为通过而放宽用例。
+从仓库根目录运行 `python conformance/conformance.py --worker-id zcode --worker-cmd "node workers/zcode/src/server.mjs"`。

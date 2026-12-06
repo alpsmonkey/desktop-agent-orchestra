@@ -2,6 +2,7 @@
   "error_codes": {
     "ALREADY_TERMINAL": {"meaning": "run or attempt is already in a terminal state", "retryable": false, "recovery": "none"},
     "ARTIFACT_MISSING": {"meaning": "referenced artifact file does not exist at publish time", "retryable": true, "recovery": "create the file then resubmit with same idempotency key"},
+    "ARTIFACT_CONFLICT": {"meaning": "same attempt and artifact name already exists with different content", "retryable": false, "recovery": "use a new artifact name or a new attempt"},
     "ARTIFACT_PATH_REQUIRED": {"meaning": "artifact path argument was empty", "retryable": true, "recovery": "supply path and resubmit"},
     "ARTIFACT_NOT_FOUND": {"meaning": "no artifact registered under the requested name", "retryable": false, "recovery": "check artifact name"},
     "ATTEMPT_NOT_FOUND": {"meaning": "attempt does not exist for the run", "retryable": false, "recovery": "check run_id and attempt_no"},
@@ -29,12 +30,13 @@
     "NO_TASK": {"meaning": "no claimable task for this worker (not an error state)", "retryable": true, "recovery": "poll again later"},
     "PATH_ESCAPE": {"meaning": "worker-side path resolved outside the allowed worktree or artifact dir", "retryable": true, "recovery": "use an absolute path inside the attempt dir"},
     "PATH_ESCAPED": {"meaning": "alias of PATH_ESCAPE (orchestrator-side legacy name)", "retryable": true, "recovery": "use an absolute path inside the attempt dir"},
+    "PROTOCOL_INCOMPATIBLE": {"meaning": "database declares an unsupported protocol version", "retryable": false, "recovery": "use a coordinator and worker that support the database protocol"},
     "QUESTION_REQUIRED": {"meaning": "request_decision called without a question", "retryable": true, "recovery": "supply question and retry"},
     "RUN_NOT_FOUND": {"meaning": "run_id does not exist", "retryable": false, "recovery": "check run_id"},
     "SCHEMA_INCOMPATIBLE": {"meaning": "schema_version in db differs from worker's supported version", "retryable": false, "recovery": "align orchestrator and worker schema versions"},
     "SETTLEMENT_VERIFY_FAILED": {"meaning": "post-write readback mismatch inside the write transaction", "retryable": true, "recovery": "resubmit with same idempotency key"},
-    "INTERNAL_ERROR": {"meaning": "unexpected server failure", "retryable": true, "recovery": "retry; if persistent report to Codex"}
-    ,"TOOL_NOT_FOUND": {"meaning": "unknown tool name on the MCP server", "retryable": false, "recovery": "check tools/list"},
+    "INTERNAL_ERROR": {"meaning": "unexpected server failure", "retryable": true, "recovery": "retry; if persistent report to Codex"},
+    "TOOL_NOT_FOUND": {"meaning": "unknown tool name on the MCP server", "retryable": false, "recovery": "check tools/list"},
     "TERMINAL_REJECTED": {"meaning": "attempt is SUBMITTED/terminal; writes are rejected", "retryable": false, "recovery": "none"},
     "WAITING_CODEX": {"meaning": "decision pending; worker must yield and wait (not an error state)", "retryable": true, "recovery": "poll via claim_or_resume after yield"},
     "WRONG_WORKER": {"meaning": "run assigned to a different worker_id", "retryable": false, "recovery": "do not claim other workers' runs"}

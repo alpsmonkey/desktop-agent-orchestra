@@ -10,8 +10,12 @@ requires-python = ">=3.10"
 license = { file = "LICENSE" }
 
 [project.scripts]
-orchestration-server = "orchestrator_run_server:main"
-qoder-worker-server = "qoder_worker_mcp.server:main"
+orchestration-server = "orchestration_mcp.cli:main"
+qoder-worker-server = "qoder_worker_mcp.cli:main"
 
-[tool.setuptools.packages.find]
-include = ["orchestration_mcp*", "qoder_worker_mcp*"]
+[tool.setuptools]
+packages = ["orchestration_mcp", "orchestration_protocol", "qoder_worker_mcp"]
+package-dir = { orchestration_protocol = "protocol", qoder_worker_mcp = "workers/qoder/qoder_worker_mcp" }
+
+[tool.setuptools.package-data]
+orchestration_protocol = ["VERSION", "worker-guide.md", "schema.sql", "errors.json"]

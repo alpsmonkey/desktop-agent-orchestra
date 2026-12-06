@@ -2,27 +2,14 @@
 
 from __future__ import annotations
 
-import os
 import sys
+from pathlib import Path
 
-from qoder_worker_mcp.core import PROTOCOL_VERSION, SCHEMA_VERSION, create_worker_core, open_worker_db
-from qoder_worker_mcp.server import serve_stdio
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
-
-def main() -> int:
-    bootstrap = os.environ.get("ORCHESTRATION_BOOTSTRAP") == "1"
-    conn = open_worker_db(bootstrap=bootstrap)
-    core = create_worker_core(conn)
-    print(
-        f"qoder-worker-mcp server started, protocol_version={PROTOCOL_VERSION}, schema_version={SCHEMA_VERSION}",
-        file=sys.stderr,
-        flush=True,
-    )
-    try:
-        serve_stdio(core)
-    finally:
-        conn.close()
-    return 0
+from qoder_worker_mcp.cli import main
 
 
 if __name__ == "__main__":

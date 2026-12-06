@@ -81,7 +81,7 @@ class WorkerServerTests(unittest.TestCase):
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertIn("qoder-worker-mcp server started", completed.stderr)
-        self.assertIn("protocol_version=1.0.0", completed.stderr)
+        self.assertIn("protocol_version=1.1.0", completed.stderr)
         self.assertIn("schema_version=1", completed.stderr)
 
 

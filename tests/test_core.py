@@ -21,9 +21,9 @@ class OrchestrationCoreTests(unittest.TestCase):
         self.engine.close()
         self._temp.cleanup()
 
-    def _dispatch(self, worker_ids: list[str] | None = None) -> dict:
+    def _dispatch(self, worker_ids: list[str] | None = None, attempt_dirs: dict[str, str] | None = None) -> dict:
         worker_ids = worker_ids or ["zcode"]
-        dirs = {worker_id: str(Path(self._temp.name) / worker_id) for worker_id in worker_ids}
+        dirs = attempt_dirs if attempt_dirs is not None else {worker_id: str(Path(self._temp.name) / worker_id) for worker_id in worker_ids}
         return self.engine.dispatch_group(
             dispatch_id="dispatch-001",
             worker_ids=worker_ids,
@@ -35,9 +35,19 @@ class OrchestrationCoreTests(unittest.TestCase):
             attempt_dirs=dirs,
         )
 
+    def test_dispatch_rejects_a_file_used_as_attempt_directory(self) -> None:
+        blocked_path = Path(self.attempt_dirs["zcode"])
+        blocked_path.write_text("existing file", encoding="utf-8")
+        with self.assertRaises(ProtocolError) as context:
+            self._dispatch(attempt_dirs={"zcode": str(blocked_path)})
+        self.assertEqual(context.exception.code, "MISSING_ATTEMPT_DIR")
+        self.assertEqual(self.engine.conn.execute("SELECT COUNT(*) FROM worker_runs").fetchone()[0], 0)
+        self.assertEqual(blocked_path.read_text(encoding="utf-8"), "existing file")
+
     def test_dispatch_and_claim_and_submit(self) -> None:
         dispatched = self._dispatch()
         run_id = dispatched["run_ids"][0]
+        self.assertTrue(Path(self.attempt_dirs["zcode"]).is_dir())
         claimed = self.engine.claim_or_resume("zcode", "claim-001", "instance-a")
         self.assertEqual(claimed["run_id"], run_id)
         self.assertEqual(claimed["attempt_no"], 1)

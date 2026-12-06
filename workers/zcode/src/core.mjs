@@ -1,11 +1,11 @@
 // ZCode Worker MCP · 数据核心层 —— 已对齐 Codex 权威 schema(2026-11-28 实测 introspection)
-// protocol.md v1.0.0 / schema_version 1;全部 SQL 隔离在本文件
 import { DatabaseSync } from 'node:sqlite';
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
+import * as path from 'node:path';
 
 export const WORKER_ID = 'zcode';
-export const PROTOCOL_VERSION = '1.0.0';
+export const PROTOCOL_VERSION = fs.readFileSync(new URL('../../../protocol/VERSION', import.meta.url), 'utf8').trim();
 export const SCHEMA_VERSION = '1';
 
 export class ProtocolError extends Error {
@@ -25,6 +25,32 @@ export function canonical(value) {
 
 const fileSha256 = (p) => sha256(fs.readFileSync(p));
 
+function artifactOnDisk(candidate, root, declaredHash) {
+  if (typeof candidate !== 'string' || !candidate) {
+    throw new ProtocolError('ARTIFACT_PATH_REQUIRED', '产物路径不能为空');
+  }
+  const base = fs.realpathSync.native(root);
+  let resolved;
+  try {
+    resolved = fs.realpathSync.native(candidate);
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') {
+      throw new ProtocolError('ARTIFACT_MISSING', '产物文件不存在');
+    }
+    throw error;
+  }
+  const relative = path.relative(base, resolved);
+  if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
+    throw new ProtocolError('PATH_ESCAPE', '路径必须位于当前 attempt 目录内');
+  }
+  if (!fs.statSync(resolved).isFile()) throw new ProtocolError('ARTIFACT_MISSING', '产物必须是普通文件');
+  const actualHash = fileSha256(resolved);
+  if (declaredHash && declaredHash.toLowerCase() !== actualHash) {
+    throw new ProtocolError('HASH_MISMATCH', '声明的 sha256 与文件实际哈希不一致');
+  }
+  return { path: resolved, sha256: actualHash };
+}
+
 // node:sqlite 无事务辅助:手动短事务(BEGIN IMMEDIATE 拿写锁,防多进程并发写)
 export function tx(db, fn) {
   db.exec('BEGIN IMMEDIATE');
@@ -39,21 +65,35 @@ export function tx(db, fn) {
 }
 
 export function openDb(dbPath, { bootstrap = false } = {}) {
-  const db = new DatabaseSync(dbPath);
-  db.exec('PRAGMA journal_mode=WAL');
-  db.exec('PRAGMA busy_timeout=5000');
-  db.exec('PRAGMA foreign_keys=ON');
-  if (bootstrap) {
-    const ddl = fs.readFileSync(new URL('../schema.provisional.sql', import.meta.url), 'utf8');
-    db.exec(ddl);
-    db.prepare("INSERT OR IGNORE INTO schema_meta(key,value) VALUES('schema_version',?)").run(SCHEMA_VERSION);
-    db.prepare("INSERT OR IGNORE INTO schema_meta(key,value) VALUES('server_secret',?)")
-      .run(crypto.randomBytes(32).toString('hex')); // 夹具专用;生产由编排端写入并读 server_secrets/schema_meta
+  if (!bootstrap && !fs.existsSync(dbPath)) {
+    throw new ProtocolError('DB_NOT_INITIALIZED', '权威数据库未初始化');
   }
-  const meta = db.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get();
-  if (!meta) throw new ProtocolError('DB_NOT_INITIALIZED', '权威数据库未初始化:请由 Codex 编排端执行迁移(开发模式可用 bootstrap:true)');
-  if (meta.value !== SCHEMA_VERSION) throw new ProtocolError('SCHEMA_INCOMPATIBLE', `schema_version ${meta.value} 与本 Worker 要求的 ${SCHEMA_VERSION} 不兼容`);
-  return db;
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec('PRAGMA busy_timeout=5000');
+    db.exec('PRAGMA foreign_keys=ON');
+    if (bootstrap) {
+      const ddl = fs.readFileSync(new URL('../../../protocol/schema.sql', import.meta.url), 'utf8');
+      db.exec(ddl);
+      db.prepare("INSERT OR IGNORE INTO schema_meta(key,value) VALUES('schema_version',?)").run(SCHEMA_VERSION);
+      db.prepare("INSERT OR IGNORE INTO schema_meta(key,value) VALUES('protocol_version',?)").run(PROTOCOL_VERSION);
+      db.prepare("INSERT OR IGNORE INTO schema_meta(key,value) VALUES('server_secret',?)")
+        .run(crypto.randomBytes(32).toString('hex'));
+    }
+    const hasMeta = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_meta'").get();
+    const schema = hasMeta && getMeta(db, 'schema_version');
+    if (!schema) throw new ProtocolError('DB_NOT_INITIALIZED', '权威数据库未初始化');
+    if (schema !== SCHEMA_VERSION) throw new ProtocolError('SCHEMA_INCOMPATIBLE', `schema_version ${schema} 与本 Worker 要求的 ${SCHEMA_VERSION} 不兼容`);
+    const protocol = getMeta(db, 'protocol_version');
+    if (protocol !== undefined && !['1.0.0', PROTOCOL_VERSION].includes(protocol)) {
+      throw new ProtocolError('PROTOCOL_INCOMPATIBLE', `protocol_version ${protocol} 不受当前 Worker 支持`);
+    }
+    db.exec('PRAGMA journal_mode=WAL');
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
 }
 
 const getMeta = (db, key) => db.prepare('SELECT value FROM schema_meta WHERE key=?').get(key)?.value;
@@ -140,6 +180,9 @@ function fenced(db, args, fn) {
     if (['SUBMITTED', 'FAILED', 'CANCELLED'].includes(run.execution_status)) {
       throw new ProtocolError('TERMINAL_REJECTED', '运行已终态,不可覆盖');
     }
+    if (run.current_attempt !== Number(attempt_no)) {
+      throw new ProtocolError('FENCE_REJECTED', 'attempt 已不是当前 attempt');
+    }
     const lease = db.prepare('SELECT * FROM leases WHERE run_id=? AND attempt_no=?').get(run_id, attempt_no);
     if (!lease || lease.released_at) throw new ProtocolError('FENCE_REJECTED', '无有效租约');
     if (lease.attempt_no !== attempt_no || lease.generation !== Number(generation)) {
@@ -169,8 +212,9 @@ export function createWorkerCore(db) {
       const recover = db.prepare(
         `SELECT l.*, r.execution_status, r.task_group_id, r.current_attempt
          FROM leases l JOIN worker_runs r ON r.run_id = l.run_id
-         WHERE l.claim_request_id=? AND l.released_at IS NULL AND l.expires_at > ?`,
-      ).get(claim_request_id, ts);
+         WHERE r.worker_id=? AND r.current_attempt=l.attempt_no
+           AND l.claim_request_id=? AND l.released_at IS NULL AND l.expires_at > ?`,
+      ).get(WORKER_ID, claim_request_id, ts);
       if (recover) {
         return buildClaimResponse(db, recover, deriveToken(db, recover.run_id, recover.attempt_no, claim_request_id));
       }
@@ -178,7 +222,7 @@ export function createWorkerCore(db) {
       // 可领取:本 worker 的 PENDING(编排端已预建 attempt-1)或 READY(已 yield / 已答复决策),无活跃租约;FDB-06 按 created_at ASC
       const rows = db.prepare(
         `SELECT r.* FROM worker_runs r
-         LEFT JOIN leases l ON l.run_id = r.run_id
+         LEFT JOIN leases l ON l.run_id = r.run_id AND l.attempt_no = r.current_attempt
          WHERE r.worker_id=? AND r.execution_status IN ('PENDING','READY')
            AND (l.run_id IS NULL OR l.released_at IS NOT NULL OR l.expires_at <= ?)
          ORDER BY r.created_at ASC`,
@@ -199,18 +243,14 @@ export function createWorkerCore(db) {
         return { status: 'NO_TASK' };
       }
 
-      const attemptNo = run.execution_status === 'PENDING' ? 1 : run.current_attempt;
+      const attemptNo = run.current_attempt;
       const attempt = db.prepare('SELECT * FROM attempts WHERE run_id=? AND attempt_no=?').get(run.run_id, attemptNo);
       if (!attempt) {
         // FDB-06:目录由编排端在 dispatch/reconcile 事务中分配,Worker 不得伪造
         throw new ProtocolError('NO_ATTEMPT_DIR', `attempt ${attemptNo} 未由编排端创建:请检查 dispatch_group 是否预建 attempt`);
       }
 
-      if (run.execution_status === 'PENDING') {
-        db.prepare("UPDATE worker_runs SET execution_status='RUNNING', current_attempt=1, updated_at=? WHERE run_id=?").run(ts, run.run_id);
-      } else {
-        db.prepare("UPDATE worker_runs SET execution_status='RUNNING', updated_at=? WHERE run_id=?").run(ts, run.run_id);
-      }
+      db.prepare("UPDATE worker_runs SET execution_status='RUNNING', updated_at=? WHERE run_id=?").run(ts, run.run_id);
       db.prepare("UPDATE attempts SET status='RUNNING' WHERE run_id=? AND attempt_no=?").run(run.run_id, attemptNo);
 
       // 权威 leases 主键 = (run_id, attempt_no):每个 attempt 一条当前租约,generation 按 attempt 单调递增
@@ -331,28 +371,19 @@ export function createWorkerCore(db) {
     op: 'publish_artifact',
     run: (db2, run, lease) => {
       const attempt = db2.prepare('SELECT artifact_dir FROM attempts WHERE run_id=? AND attempt_no=?').get(run.run_id, lease.attempt_no);
-      const resolved = args.path.replace(/\\/g, '/');
-      const base = attempt.artifact_dir.replace(/\\/g, '/').replace(/\/$/, '') + '/';
-      if (!resolved.startsWith(base)) {
-        throw new ProtocolError('PATH_ESCAPE', '产物路径必须位于当前 attempt 的 artifact_dir 内');
-      }
-      if (!fs.existsSync(args.path)) throw new ProtocolError('ARTIFACT_MISSING', '产物文件不存在');
-      const actual = fileSha256(args.path);
-      if (args.sha256 && args.sha256 !== actual) throw new ProtocolError('HASH_MISMATCH', '声明的 sha256 与文件实际哈希不一致');
-      const existing = db2.prepare('SELECT artifact_id FROM artifacts WHERE run_id=? AND attempt_no=? AND name=?').get(run.run_id, lease.attempt_no, args.name);
+      if (!attempt) throw new ProtocolError('ATTEMPT_NOT_FOUND', '当前 attempt 不存在');
+      const artifact = artifactOnDisk(args.path, attempt.artifact_dir, args.sha256);
+      const existing = db2.prepare('SELECT artifact_id,sha256 FROM artifacts WHERE run_id=? AND attempt_no=? AND name=?').get(run.run_id, lease.attempt_no, args.name);
       if (existing) {
-        // R2-T3 回归确认:内容变更后重新 publish 覆盖写入新哈希(声明哈希仍只用于校验)
-        db2.prepare('UPDATE artifacts SET path=?, sha256=?, created_at=? WHERE artifact_id=?')
-          .run(args.path, actual, now(), existing.artifact_id);
-        appendEvent(db2, run, lease.attempt_no, lease.generation, 'artifact_updated', { artifact_id: existing.artifact_id, name: args.name });
-        return { artifact_id: existing.artifact_id };
+        if (existing.sha256.toLowerCase() !== artifact.sha256) throw new ProtocolError('ARTIFACT_CONFLICT', '同一 attempt 的同名 artifact 内容不可变更');
+        return { artifact_id: existing.artifact_id, sha256: existing.sha256 };
       }
       const artifactId = `artifact-${sha256(run.run_id + ':' + lease.attempt_no + ':' + args.name).slice(0, 16)}`;
       db2.prepare(
         'INSERT INTO artifacts(artifact_id, run_id, attempt_no, name, path, sha256, created_at) VALUES(?,?,?,?,?,?,?)',
-      ).run(artifactId, run.run_id, lease.attempt_no, args.name, args.path, actual, now());
+      ).run(artifactId, run.run_id, lease.attempt_no, args.name, artifact.path, artifact.sha256, now());
       appendEvent(db2, run, lease.attempt_no, lease.generation, 'artifact_published', { artifact_id: artifactId, name: args.name });
-      return { artifact_id: artifactId };
+      return { artifact_id: artifactId, sha256: artifact.sha256 };
     },
   });
 
@@ -360,13 +391,24 @@ export function createWorkerCore(db) {
   const submitResult = (args) => fenced(db, { op: 'submit_result', ...args }, {
     op: 'submit_result',
     run: (db2, run, lease) => {
+      const attempt = db2.prepare('SELECT artifact_dir FROM attempts WHERE run_id=? AND attempt_no=?').get(run.run_id, lease.attempt_no);
+      if (!attempt) throw new ProtocolError('ATTEMPT_NOT_FOUND', '当前 attempt 不存在');
+      const publishedArtifact = db2.prepare('SELECT sha256 FROM artifacts WHERE run_id=? AND attempt_no=? AND name=?');
       const manifest = {
         run_id: run.run_id,
         attempt_no: lease.attempt_no,
         changed_files: args.changed_files ?? [],
         untracked_files: args.untracked_files ?? [],
         worker_tests: args.worker_tests ?? [],
-        artifacts: (args.artifacts ?? []).map((a) => ({ ...a, sha256: fileSha256(a.path) })),
+        artifacts: (args.artifacts ?? []).map((item) => {
+          const artifact = artifactOnDisk(item.path, attempt.artifact_dir, item.sha256);
+          const name = item.name || path.basename(item.path);
+          const published = publishedArtifact.get(run.run_id, lease.attempt_no, name);
+          if (published && published.sha256.toLowerCase() !== artifact.sha256) {
+            throw new ProtocolError('ARTIFACT_CONFLICT', `产物 ${name} 与已发布的内容不一致`);
+          }
+          return { name, ...artifact };
+        }),
       };
       const manifestJson = canonical(manifest);
       const manifestHash = sha256(manifestJson);

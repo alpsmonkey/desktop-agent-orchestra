@@ -280,6 +280,32 @@ class WorkerCoreTests(unittest.TestCase):
             self.core.report_event({**late, "type": "progress", "payload": {"late": True}})
         self.assertEqual(context.exception.code, "TERMINAL_REJECTED")
 
+    def test_same_name_artifact_preserves_published_content(self) -> None:
+        seeded = self._seed_run()
+        claim = self._claim("claim-duplicates")
+        artifact = Path(seeded["artifact"]) / "result.txt"
+        artifact.write_text("first", encoding="utf-8")
+        entry = {"name": "result", "path": str(artifact)}
+        first = self.core.publish_artifact({**self._write_args(claim, "first"), **entry})
+        self.assertEqual(self.core.publish_artifact({**self._write_args(claim, "same"), **entry}), first)
+        artifact.write_text("changed", encoding="utf-8")
+        with self.assertRaises(ProtocolError) as publish:
+            self.core.publish_artifact({**self._write_args(claim, "changed"), **entry})
+        self.assertEqual(publish.exception.code, "ARTIFACT_CONFLICT")
+        with self.assertRaises(ProtocolError) as submit:
+            self.core.submit_result({**self._write_args(claim, "submit"), "artifacts": [entry]})
+        self.assertEqual(submit.exception.code, "ARTIFACT_CONFLICT")
+        row = self.conn.execute("SELECT sha256 FROM artifacts WHERE artifact_id=?", (first["artifact_id"],)).fetchone()
+        self.assertEqual(row["sha256"], first["sha256"])
+
+    def test_startup_checks_database_protocol_version(self) -> None:
+        self.conn.execute("UPDATE schema_meta SET value='1.0.0' WHERE key='protocol_version'")
+        open_worker_db(self.db_path).close()
+        self.conn.execute("UPDATE schema_meta SET value='99.0.0' WHERE key='protocol_version'")
+        with self.assertRaises(ProtocolError) as context:
+            open_worker_db(self.db_path)
+        self.assertEqual(context.exception.code, "PROTOCOL_INCOMPATIBLE")
+
     def test_checkpoint_unicode_payload_is_stored_as_ascii_json(self) -> None:
         self._seed_run()
         claim = self._claim("claim-unicode")

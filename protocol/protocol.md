@@ -1,6 +1,6 @@
 # 桌面 Agent 编排协议 · protocol.md
 
-> protocol_version: 1.0.0 · schema_version: 1
+> protocol_version: 1.1.0 · schema_version: 1
 > 权威状态：本机 SQLite（WAL）
 > 角色：Codex 编排 MCP（服务端）+ 各 GUI Worker MCP（客户端）
 
@@ -60,7 +60,7 @@ ACTIVE → RECONCILING → ACTIVE | FAILED | CANCELLED
 | 工具 | 输入 | 输出 |
 |---|---|---|
 | `dispatch_group` | `dispatch_id, worker_ids[], title, task, base_repository, base_commit, acceptance_spec, hard_deadline_at, queue_deadline_at, attempt_dirs{worker_id: dir}` | `task_group_id, run_ids[]` |
-| `poll_status` | `task_group_id, after_seq?, timeout_ms?` | `events[], runs[], decisions[], verification[], timedOut` |
+| `poll_status` | `task_group_id, after_seq?, timeout_ms?` | `events[], runs[], decisions[], verification[], timedOut, protocol_version, schema_version` |
 | `answer_decision` | `decision_id, answer, idempotency_key` | `decision_id, answer_version` |
 | `cancel_group` | `task_group_id, run_id?` | `cancellation_status` |
 | `coordinate_next` | `coordinator_tick_id` | `pending_decisions[], pending_verifications[], reconciling[], retryable_failures[]` |
@@ -72,17 +72,21 @@ ACTIVE → RECONCILING → ACTIVE | FAILED | CANCELLED
 
 | 工具 | 输入 | 输出 |
 |---|---|---|
-| `claim_or_resume` | `worker_id, claim_request_id, worker_instance_id?` | `{run_id, attempt_no, generation, owner_token, lease_expires_at, execution_status, task, worktree, checkpoint, pending_decisions[]}` 或 `{status: NO_TASK\|BUSY\|RECONCILING}` |
+| `claim_or_resume` | `worker_id, claim_request_id, worker_instance_id?` | `{run_id, attempt_no, generation, owner_token, lease_expires_at, execution_status, task, worktree, artifact_dir, checkpoint, pending_decisions[], context_policy, guide?, guide_version?}` 或 `{status: NO_TASK\|BUSY\|RECONCILING}` |
 | `renew_lease` | `run_id, attempt_no, generation, owner_token, idempotency_key, extend_ms?` | `lease_expires_at`（仅有效所有者可续租；单次上限为 lease_ttl_ms） |
 | `checkpoint` | `run_id, attempt_no, generation, owner_token, idempotency_key, checkpoint_json` | void |
 | `yield` | `run_id, attempt_no, generation, owner_token, idempotency_key` | void（释放租约） |
 | `report_event` | `run_id, attempt_no, generation, owner_token, idempotency_key, type, payload` | `seq` |
 | `request_decision` | `run_id, attempt_no, generation, owner_token, idempotency_key, kind, question, context?, action?, input_hash` | `decision_id` |
-| `publish_artifact` | `run_id, attempt_no, generation, owner_token, idempotency_key, name, path, sha256` | `artifact_id` |
+| `publish_artifact` | `run_id, attempt_no, generation, owner_token, idempotency_key, name, path, sha256?` | `artifact_id, sha256` |
 | `submit_result` | `run_id, attempt_no, generation, owner_token, idempotency_key, changed_files[], untracked_files[], worker_tests[], artifacts[]` | `manifest_hash` |
 | `report_failure` | `run_id, attempt_no, generation, owner_token, idempotency_key, reason, error_code?, details?` | `{"status": "RECONCILING", "attempt_no": N}` |
 
 ## 4. 关键事务条件
+
+编排端在写入新任务组前准备各 Worker 的 attempt 目录。目录不存在时创建空目录，路径不可用时返回 `MISSING_ATTEMPT_DIR`。需要项目源码的任务须先由调用方准备工作树。创建新 attempt 重试时也会准备目录。
+
+发布和提交都校验产物解析后的实际路径、文件类型和内容哈希。发布身份由 `(run_id, attempt_no, name)` 决定。同名同哈希返回原记录，同名不同哈希返回 `ARTIFACT_CONFLICT`。提交中引用已发布的同名产物时，内容须与登记的哈希一致。
 
 | 操作 | 条件 | 失败错误码 |
 |---|---|---|
@@ -111,7 +115,7 @@ ACTIVE → RECONCILING → ACTIVE | FAILED | CANCELLED
 
 时限默认值存放于 `schema_meta` 表（key: `lease_ttl_ms` / `attempt_budget_ms` / `poll_interval_ms`，value 为毫秒数字符串），由编排端初始化时写入。Worker MCP 启动时读取；缺失时使用内置默认值并记录警告。Worker 不修改这些键。
 
-Worker 侧版本检查：读 `schema_meta.schema_version`，与 Worker 自身实现的协议版本对照。不匹配时抛 `SCHEMA_INCOMPATIBLE`；数据库不存在时抛 `DB_NOT_INITIALIZED`，Worker 不得自行建表。
+编排端和 Worker 从 `protocol/VERSION` 读取当前协议版本。Worker 启动时接受 schema 1 中的协议 `1.0.0`、`1.1.0`，以及未登记协议版本的旧库。未知协议版本返回 `PROTOCOL_INCOMPATIBLE`，schema 不匹配返回 `SCHEMA_INCOMPATIBLE`，库未初始化返回 `DB_NOT_INITIALIZED`。编排端启动时更新受支持的旧库版本和指南，遇到未知版本时退出。正式数据库由编排端初始化。
 
 `server_secret` 权威位置：`schema_meta` 表 key=`server_secret`（ZCode 首次连接已写入 64 位十六进制）。`server_secrets` 表是编排端兼容镜像，由 `ensure_server_secret()` 同步；Worker MCP 一律读 `schema_meta.server_secret` 派生 `owner_token`。
 
